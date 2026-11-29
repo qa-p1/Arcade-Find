@@ -2,6 +2,15 @@
 
 Detail for `qa-p1/Arcade-catalog` > `dev/v1/PROGRESS.md`. Newest first.
 
+## 2026-11-29 - 1.1.0's skipped gates, run once
+
+- 1.1.0 was released from `v1.1.0-rc.3` without its macOS dmg smoke (no GitHub Mac, twice) and the Tier 1/Tier 2
+  desktop gates that wait on it (the owner's decision, 2026-11-23). With Macs available again, Gates ran once on
+  `v1.1.0-rc.3` (previous: `v1.0.1`): [run 46238353723](https://github.com/qa-p1/Arcade-Find/actions/runs/46238353723).
+  Every job passed: published files, Windows installer smoke, **macOS dmg smoke**, Linux conformance, N-1, delta,
+  memory and performance budgets, Tier 2 smoke on mutter, kwin, x11 and sway, and **Tier 1 on Hyprland**. Nothing to
+  fix; 1.1.0 stands.
+
 ## 2026-11-23 (cloud session) - 1.1.0 released
 
 - Link 1.1.1 offers in the action list, `find.reveal`, `find.show` retitled, Link 1.1 file kinds, catalog names,

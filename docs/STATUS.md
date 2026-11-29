@@ -1,5 +1,11 @@
 # Status
 
+## 2026-11-29: 1.1.0's skipped gates passed
+
+The macOS dmg smoke and the Tier 1/Tier 2 desktop gates skipped at 1.1.0's release ran once on `v1.1.0-rc.3`
+(previous `v1.0.1`) and every job passed
+([run 46238353723](https://github.com/qa-p1/Arcade-Find/actions/runs/46238353723)); see `docs/v1/PROGRESS.md`.
+
 ## 2026-11-23: 1.1.0 released (Arcade everywhere)
 
 Released: 1.0.0 (2026-11-17) and 1.0.1 (2026-11-22, System appearance on desktops without the XDG portal); see
