@@ -259,7 +259,7 @@ jobs:
   # ladder, drag out and the window placement (tests/desktop/find_desktop.py). Gates runs the same on the published rc.
   desktop:
     needs: package
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.1.1
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.1.2
     with:
       name: find
       test: tests/desktop/find_desktop.py
