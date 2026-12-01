@@ -316,7 +316,6 @@ pub fn release() {
 /// older versions use `hyprctl keyword`. Both are runtime-only: nothing is
 /// written to the user's configuration.
 pub mod hyprland {
-    use std::process::Command;
     use std::sync::OnceLock;
 
     use global_hotkey::hotkey::{Code, Modifiers};
@@ -366,7 +365,7 @@ pub mod hyprland {
         if !crate::session::hyprland() {
             return Ok(DesktopBindings::default());
         }
-        let out = Command::new("hyprctl")
+        let out = arcade_link::process::command("hyprctl")
             .args(["-j", "binds"])
             .output()
             .map_err(|_| "Couldn't check Hyprland shortcuts. Check that hyprctl is installed, then try again.".to_string())?;
@@ -377,7 +376,7 @@ pub mod hyprland {
     }
 
     fn hyprctl(args: &[&str]) -> Result<(), String> {
-        let out = Command::new("hyprctl").args(args).output().map_err(|e| format!("hyprctl: {e}"))?;
+        let out = arcade_link::process::command("hyprctl").args(args).output().map_err(|e| format!("hyprctl: {e}"))?;
         let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if out.status.success() && text == "ok" {
             Ok(())

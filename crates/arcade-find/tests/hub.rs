@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)] // tests start the built binary directly
 //! Protocol dispatch and the real resident app, always under explicit roots.
 use arcade_find::{link, portable_settings, service::Service};
 use arcade_link::manifest::{write_document, ManifestAdditions, ManifestDocument, TrayHostSettings};

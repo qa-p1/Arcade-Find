@@ -1,0 +1,5 @@
+# Every program Find starts goes through arcade_link::process::command, which never opens a console window on
+# Windows (a console program started from a GUI app otherwise flashes one, and one that keeps running keeps it).
+disallowed-methods = [
+  { path = "std::process::Command::new", reason = "use arcade_link::process::command, which never opens a console window on Windows" },
+]
