@@ -40,11 +40,11 @@ pub fn reveal(path: &Path) -> Result<(), String> {
         let mut arg = std::ffi::OsString::from("/select,\"");
         arg.push(path.as_os_str());
         arg.push("\"");
-        std::process::Command::new("explorer.exe").raw_arg(arg).spawn().map(|_| ()).map_err(|e| format!("Couldn't open Explorer: {e}"))
+        arcade_link::process::command("explorer.exe").raw_arg(arg).spawn().map(|_| ()).map_err(|e| format!("Couldn't open Explorer: {e}"))
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("/usr/bin/open").arg("-R").arg(path).spawn().map(|_| ()).map_err(|e| format!("Couldn't open Finder: {e}"))
+        arcade_link::process::command("/usr/bin/open").arg("-R").arg(path).spawn().map(|_| ()).map_err(|e| format!("Couldn't open Finder: {e}"))
     }
 }
 

@@ -95,7 +95,7 @@ enum Prompt {
 
 fn helper(prompt: Prompt) -> Result<Outcome, String> {
     use std::io::Write;
-    let mut child = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+    let mut child = arcade_link::process::command(std::env::current_exe().map_err(|e| e.to_string())?)
         .arg("--install-dialog")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

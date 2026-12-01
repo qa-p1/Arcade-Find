@@ -1,4 +1,5 @@
 #![cfg(unix)]
+#![allow(clippy::disallowed_methods)] // tests start the built binary directly
 //! The command line as a script sees it: exit codes, JSON errors and limits,
 //! with no instance running (the saved index is read-only). Each test uses its
 //! own folder under the temp dir; nothing touches the real data.

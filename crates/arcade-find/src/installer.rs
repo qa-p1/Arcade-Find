@@ -513,7 +513,7 @@ pub fn uninstall(environment: &Environment, paths: &AppPaths, silent: bool, remo
     {
         let Some(r) = environment.receipts().read(crate::identity::ID)? else { return Ok(false) };
         let uninstaller = r.integration.uninstaller.ok_or_else(|| io::Error::other("receipt has no Windows uninstaller"))?;
-        let mut cmd = std::process::Command::new(uninstaller);
+        let mut cmd = arcade_link::process::command(uninstaller);
         cmd.args(["/SUPPRESSMSGBOXES", "/NORESTART"]);
         if silent {
             cmd.arg("/VERYSILENT");
@@ -583,7 +583,7 @@ pub(crate) fn write_windows_shortcut(path: &Path, executable: &Path, arguments: 
         quote(&executable.to_string_lossy()),
         quote(arguments)
     );
-    let status = std::process::Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).status()?;
+    let status = arcade_link::process::command("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).status()?;
     if status.success() {
         Ok(())
     } else {

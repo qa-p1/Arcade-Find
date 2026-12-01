@@ -9,7 +9,7 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -70,7 +70,7 @@ pub fn detect(extra_dirs: &[PathBuf]) -> Option<Ripgrep> {
 }
 
 fn identify(path: &Path) -> Option<String> {
-    let mut child = Command::new(path).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = arcade_link::process::command(path).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         match child.try_wait() {
@@ -174,7 +174,7 @@ pub fn run(rg: &Ripgrep, req: &ContentRequest, cancel: &AtomicBool, mut on_file:
     if req.pattern.is_empty() || req.dirs.is_empty() {
         return ContentEnd::Done;
     }
-    let mut child = match Command::new(&rg.path).args(args(req)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+    let mut child = match arcade_link::process::command(&rg.path).args(args(req)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
         Ok(c) => c,
         Err(e) => return ContentEnd::Failed(e.to_string()),
     };

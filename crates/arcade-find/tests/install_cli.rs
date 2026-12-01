@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+#![allow(clippy::disallowed_methods)] // tests start the built binary directly
 //! Synthetic AppImage mount for CLI logic; the packaged AppImage gets a
 //! separate isolated end-to-end check. No real desktop paths are involved.
 use std::path::{Path, PathBuf};

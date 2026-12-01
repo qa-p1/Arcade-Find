@@ -308,7 +308,7 @@ fn detect_dark() -> Option<bool> {
 
 #[cfg(target_os = "macos")]
 fn detect_dark() -> Option<bool> {
-    let out = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleInterfaceStyle"]).output().ok()?;
+    let out = arcade_link::process::command("/usr/bin/defaults").args(["read", "-g", "AppleInterfaceStyle"]).output().ok()?;
     Some(String::from_utf8_lossy(&out.stdout).trim().eq_ignore_ascii_case("dark"))
 }
 

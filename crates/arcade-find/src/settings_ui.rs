@@ -1217,7 +1217,7 @@ impl SettingsApp {
             });
             if start {
                 let exe = arcade_link::manifest::current_executable();
-                let mut command = std::process::Command::new(exe);
+                let mut command = arcade_link::process::command(exe);
                 if arcade_link::childenv::sanitize(&mut command).arg("--background").spawn().is_err() {
                     self.toast("Couldn't start Arcade Find. Open it from your apps menu.", Tone::Danger);
                 }
@@ -1448,7 +1448,7 @@ impl SettingsApp {
         let Some(m) = self.registry.as_ref().and_then(|r| r.get(id)).cloned() else {
             return self.toast("Couldn't open the app. It isn't installed any more.", Tone::Danger);
         };
-        let mut command = std::process::Command::new(&m.executable);
+        let mut command = arcade_link::process::command(&m.executable);
         if arcade_link::childenv::sanitize(&mut command).spawn().is_err() {
             self.toast(format!("Couldn't open {}. Try opening it from your apps menu.", m.name), Tone::Danger);
         }

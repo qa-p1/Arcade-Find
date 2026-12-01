@@ -894,7 +894,7 @@ impl Service {
 
     pub fn try_open_settings(&self) -> Result<(), arcade_link::LinkError> {
         let exe = std::env::current_exe().unwrap_or_default();
-        std::process::Command::new(exe)
+        arcade_link::process::command(exe)
             .arg("--settings-window")
             .stdin(std::process::Stdio::null())
             .spawn()
@@ -1121,7 +1121,7 @@ pub fn restart_successor() -> Result<(), String> {
     // AppImages must restart their stable file, not a FUSE mount that vanishes
     // when the predecessor exits. Clear inherited mount variables.
     let exe = arcade_link::manifest::current_executable();
-    let mut command = std::process::Command::new(exe);
+    let mut command = arcade_link::process::command(exe);
     // A program from another image: it mustn't keep this one mounted.
     arcade_link::childenv::sanitize(&mut command)
         .args(["--background", "--successor-of", &std::process::id().to_string()])

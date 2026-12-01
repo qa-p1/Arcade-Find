@@ -16,6 +16,6 @@ pub fn hyprctl_json(query: &str) -> Option<serde_json::Value> {
     if !hyprland() {
         return None;
     }
-    let output = std::process::Command::new("hyprctl").args(["-j", query]).output().ok()?;
+    let output = arcade_link::process::command("hyprctl").args(["-j", query]).output().ok()?;
     output.status.success().then(|| serde_json::from_slice(&output.stdout).ok()).flatten()
 }

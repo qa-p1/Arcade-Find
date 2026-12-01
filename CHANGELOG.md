@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-01
+
+### Fixed
+- On Windows, the programs Find starts (Explorer for Show in folder, ripgrep for content search, the uninstaller,
+  PowerShell and its own helper windows) no longer flash a console window, and a long content search no longer
+  leaves one open. Every program Find starts now goes through Arcade Link's starter, and a build check rejects any
+  that doesn't.
+
+### Changed
+- Arcade Link 1.1.4 (from 1.1.1).
+
 ## [1.1.0] - 2026-11-23
 
 ### Added
