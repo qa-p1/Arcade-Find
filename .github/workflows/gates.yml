@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   gates:
-    uses: qa-p1/Arcade-Link/.github/workflows/app-gates.yml@v1.1.1
+    uses: qa-p1/Arcade-Link/.github/workflows/app-gates.yml@v1.1.2
     with:
       app: arcade.find
       name: find
@@ -44,7 +44,7 @@ jobs:
   # Tier 1 (headless Hyprland) blocks on any failure; Tier 2 (sway, KWin, Mutter, X11) on a crash or data loss.
   desktop:
     needs: gates
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.1.1
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.1.2
     with:
       name: find
       test: tests/desktop/find_desktop.py
@@ -53,7 +53,7 @@ jobs:
       link-ref: v1.1.1
   desktop-tier2:
     needs: gates
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.1.1
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.1.2
     with:
       artifact: gate-appimage
       link-ref: v1.1.1
