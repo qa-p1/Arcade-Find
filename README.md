@@ -11,6 +11,8 @@
   <a href="https://github.com/qa-p1/Arcade-Find/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/qa-p1/Arcade-Find/ci.yml?branch=main&label=CI" alt="CI status"></a>
 </p>
 
+> **A note from the owner:** I build and use these apps on Linux, mostly on Hyprland, and that's where they work perfectly. They're published for Windows and macOS too, but I barely test those. If something doesn't work on your OS, contributions are welcome.
+
 ---
 
 Arcade Find opens a local file search with a shortcut. Type a few letters to find files and folders, preview a result, or send it to another Arcade app. It builds a local index of names and metadata and reads file contents only when you search inside files. It is for anyone who wants a fast, keyboard-driven file finder that never sends the index to a server.
