@@ -94,13 +94,13 @@ fn socket_path(p: &AppPaths) -> std::io::Result<PathBuf> {
 }
 
 #[cfg(unix)]
-fn socket_name(p: &AppPaths) -> std::io::Result<interprocess::local_socket::Name<'static>> {
+fn socket_name(p: &AppPaths, _pid: u32) -> std::io::Result<interprocess::local_socket::Name<'static>> {
     socket_path(p)?.to_fs_name::<GenericFilePath>().map(|n| n.into_owned())
 }
 
 #[cfg(windows)]
-fn socket_name(p: &AppPaths) -> std::io::Result<interprocess::local_socket::Name<'static>> {
-    p.instance_name().to_ns_name::<GenericNamespaced>().map(|n| n.into_owned())
+fn socket_name(p: &AppPaths, pid: u32) -> std::io::Result<interprocess::local_socket::Name<'static>> {
+    format!("{}-{pid}", p.instance_name()).to_ns_name::<GenericNamespaced>().map(|n| n.into_owned())
 }
 
 fn new_token() -> String {
@@ -149,7 +149,7 @@ pub type HandlerFn = Arc<dyn Fn(Command) -> Value + Send + Sync>;
 pub fn serve(p: &AppPaths, lock: &InstanceLock, handler: HandlerFn) -> std::io::Result<()> {
     #[cfg(unix)]
     let _ = std::fs::remove_file(socket_path(p)?);
-    let name = socket_name(p)?;
+    let name = socket_name(p, std::process::id())?;
     let listener = ListenerOptions::new().name(name).create_sync()?;
     let token = lock.token.clone();
     std::thread::Builder::new().name("find-instance".into()).spawn(move || {
@@ -189,7 +189,7 @@ fn constant_eq(a: &[u8], b: &[u8]) -> bool {
 /// Sends a command to the running instance. `Err` if none answers.
 pub fn send(p: &AppPaths, command: &Command, timeout: Duration) -> std::io::Result<Value> {
     let info: InstanceInfo = serde_json::from_slice(&std::fs::read(info_path(p))?).map_err(std::io::Error::other)?;
-    let name = socket_name(p)?;
+    let name = socket_name(p, info.pid)?;
     let conn = Stream::connect(name)?;
     let _ = conn.set_recv_timeout(Some(timeout));
     let mut line = serde_json::to_string(&Envelope { token: info.token, command: command.clone() }).map_err(std::io::Error::other)?;
