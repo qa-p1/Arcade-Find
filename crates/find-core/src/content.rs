@@ -334,6 +334,7 @@ mod tests {
 
     /// FD-3: with one path per line, a name with a newline in it arrived as
     /// two bogus paths.
+    #[cfg(unix)]
     #[test]
     fn finds_files_whose_name_has_a_newline() {
         let Some(rg) = detect(&[]) else { return };

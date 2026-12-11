@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 pub struct AppPaths {
     pub config: PathBuf,
     pub data: PathBuf,
+    #[serde(default)]
+    pub cache: PathBuf,
     pub runtime: PathBuf,
     /// The profile name ("" for the default profile).
     pub profile: String,
@@ -54,11 +56,13 @@ impl AppPaths {
         let dirs = arcade_link::paths::app_dirs(LINK_ID);
         let config = dirs.config;
         let data = dirs.data;
+        let cache = dirs.cache;
         let runtime = arcade_link::paths::runtime_dir().join("find");
-        let mut p = AppPaths { config, data, runtime, profile: String::new(), isolated: false };
+        let mut p = AppPaths { config, data, cache, runtime, profile: String::new(), isolated: false };
         if !profile.is_empty() {
             p.config = p.config.join("profiles").join(&profile);
             p.data = p.data.join("profiles").join(&profile);
+            p.cache = p.cache.join("profiles").join(&profile);
             p.runtime = p.runtime.join(&profile);
             p.profile = profile;
         }
@@ -78,18 +82,36 @@ impl AppPaths {
                 report.kept.iter().map(|(path, reason)| format!("{}: {reason}", path.display())).collect::<Vec<_>>().join("; ")
             )));
         }
+        #[cfg(windows)]
+        if !self.isolated && !self.cache.as_os_str().is_empty() {
+            let legacy = self.data.join("index.bin");
+            let target = self.index_file();
+            if legacy != target && legacy.is_file() && !target.exists() {
+                if let Some(parent) = target.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if std::fs::rename(&legacy, &target).is_err() && std::fs::copy(&legacy, &target).is_ok() {
+                    let _ = std::fs::remove_file(&legacy);
+                }
+            }
+        }
         Ok(!report.moved.is_empty())
     }
 
     pub fn under(root: &Path, profile: &str) -> AppPaths {
         let base = if profile.is_empty() { root.to_path_buf() } else { root.join("profiles").join(profile) };
-        AppPaths { config: base.join("config"), data: base.join("data"), runtime: base.join("run"), profile: profile.to_string(), isolated: true }
+        let data = base.join("data");
+        AppPaths { config: base.join("config"), cache: data.clone(), data, runtime: base.join("run"), profile: profile.to_string(), isolated: true }
     }
 
     pub fn settings_file(&self) -> PathBuf {
         self.config.join("settings.json")
     }
     pub fn index_file(&self) -> PathBuf {
+        #[cfg(windows)]
+        if !self.isolated && !self.cache.as_os_str().is_empty() {
+            return self.cache.join("index.bin");
+        }
         self.data.join("index.bin")
     }
     pub fn frecency_file(&self) -> PathBuf {
@@ -105,6 +127,9 @@ impl AppPaths {
     /// because config and data share a directory on macOS.
     pub fn data_folders(&self) -> Vec<PathBuf> {
         let mut folders = vec![self.config.clone(), self.data.clone()];
+        if !self.cache.as_os_str().is_empty() {
+            folders.push(self.cache.clone());
+        }
         folders.sort();
         folders.dedup();
         folders

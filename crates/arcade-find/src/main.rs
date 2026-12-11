@@ -32,11 +32,12 @@ Usage: arcade-find [OPTION]
   --restart            Restart the running instance
   --quit               Quit the running instance
   --version            Print the version
-  --install            Install this AppImage / macOS bundle
+  --install            Install this copy for the current user (Linux/macOS; on
+                       Windows use the per-user installer)
     --silent           Same installation defaults, without a dialog
     --no-launch        Install without starting the installed copy
-    --keep-download    Keep the AppImage in Downloads (by default --silent
-                       removes it there; files elsewhere are never removed)
+    --keep-download    Keep the downloaded package in Downloads (by default
+                       --silent removes it there; files elsewhere are kept)
     --channel C        Receipt channel (default: stable)
   --uninstall          Remove this installation via its receipt
     --silent           Uninstall without a confirmation dialog

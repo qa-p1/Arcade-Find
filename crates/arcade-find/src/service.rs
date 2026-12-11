@@ -893,6 +893,7 @@ impl Service {
     }
 
     pub fn try_open_settings(&self) -> Result<(), arcade_link::LinkError> {
+        self.send(UiMsg::Hide);
         let exe = std::env::current_exe().unwrap_or_default();
         arcade_link::process::command(exe)
             .arg("--settings-window")
@@ -1019,6 +1020,7 @@ impl Service {
                 json!({ "ok": true })
             }
             Command::Quit => {
+                crate::settings_ui::request_close(&self.paths);
                 self.send(UiMsg::Quit);
                 json!({ "ok": true })
             }
@@ -1054,6 +1056,7 @@ impl Service {
 
     /// Saves frecency and the index before exit.
     pub fn shutdown(&self) {
+        crate::settings_ui::request_close(&self.paths);
         self.search.cancel.lock().unwrap_or_else(|e| e.into_inner()).store(true, Ordering::SeqCst);
         {
             // The predicate and notification use the same mutex as wait(),

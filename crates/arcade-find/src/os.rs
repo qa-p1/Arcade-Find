@@ -77,6 +77,37 @@ fn reveal_dbus(path: &Path) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// True if `name` is a Windows reserved device name (`CON`, `NUL`, `COM1`, …),
+/// bare or followed by an extension (e.g. `nul.txt`).
+fn is_windows_reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 /// A valid new name for an entry (no separators, not `.`/`..`).
 pub fn valid_name(name: &str) -> Result<(), String> {
     let n = name.trim();
@@ -88,6 +119,9 @@ pub fn valid_name(name: &str) -> Result<(), String> {
     }
     if n.contains('/') || n.contains('\0') || (cfg!(windows) && n.contains(['\\', ':', '*', '?', '"', '<', '>', '|'])) {
         return Err("Names can't contain / or other reserved characters.".into());
+    }
+    if cfg!(windows) && (n.ends_with('.') || name.ends_with(' ') || is_windows_reserved(n)) {
+        return Err("That name isn't allowed on Windows.".into());
     }
     if n.len() > 255 {
         return Err("That name is too long.".into());
@@ -232,9 +266,23 @@ mod tests {
     #[test]
     fn names() {
         assert!(valid_name("ok.txt").is_ok());
+        assert!(valid_name("console.txt").is_ok());
         assert!(valid_name("").is_err());
         assert!(valid_name("..").is_err());
         assert!(valid_name("a/b").is_err());
+        assert!(is_windows_reserved("CON"));
+        assert!(is_windows_reserved("nul.txt"));
+        assert!(is_windows_reserved("com1"));
+        assert!(is_windows_reserved("LPT9.log"));
+        assert!(!is_windows_reserved("console.txt"));
+        #[cfg(windows)]
+        {
+            assert!(valid_name("CON").is_err());
+            assert!(valid_name("nul.txt").is_err());
+            assert!(valid_name("COM1").is_err());
+            assert!(valid_name("foo.").is_err());
+            assert!(valid_name("foo ").is_err());
+        }
     }
 
     #[test]

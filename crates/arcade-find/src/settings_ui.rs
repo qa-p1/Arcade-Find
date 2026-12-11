@@ -73,6 +73,8 @@ enum Bg {
     Toast(String, Tone),
     /// Another launch asked for Settings: come to the front.
     Focus,
+    /// The resident instance is quitting: close Settings too.
+    Close,
 }
 
 struct SettingsApp {
@@ -123,7 +125,19 @@ pub fn focus_request(paths: &AppPaths) -> PathBuf {
     paths.runtime.join("settings.focus")
 }
 
-fn forward_watch_event(event: &notify::Event, settings: &Path, focus: &Path, tx: &Sender<Bg>, ctx: &egui::Context) {
+/// The file the resident touches when quitting so Settings closes cleanly too.
+pub fn close_request(paths: &AppPaths) -> PathBuf {
+    paths.runtime.join("settings.close")
+}
+
+/// Asks any open Settings window for this profile to close.
+pub fn request_close(paths: &AppPaths) {
+    if paths.runtime.join("settings-window").exists() {
+        let _ = arcade_link::paths::write_atomic(&close_request(paths), b"close", true);
+    }
+}
+
+fn forward_watch_event(event: &notify::Event, settings: &Path, focus: &Path, close: &Path, tx: &Sender<Bg>, ctx: &egui::Context) {
     // inotify emits Access events for our own reads. Feeding those back into
     // SettingsChanged creates an endless read -> notification -> read loop.
     if !matches!(event.kind, notify::EventKind::Any | notify::EventKind::Create(_) | notify::EventKind::Modify(_) | notify::EventKind::Remove(_)) {
@@ -135,6 +149,10 @@ fn forward_watch_event(event: &notify::Event, settings: &Path, focus: &Path, tx:
     }
     if event.paths.iter().any(|path| path == focus) {
         let _ = tx.send(Bg::Focus);
+        ctx.request_repaint();
+    }
+    if event.paths.iter().any(|path| path == close) {
+        let _ = tx.send(Bg::Close);
         ctx.request_repaint();
     }
 }
@@ -158,18 +176,20 @@ pub fn run(paths: AppPaths) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let _ = std::fs::remove_file(close_request(&paths));
     crate::debug!("settings: loading settings");
     let (settings, _) = Settings::load(&paths.settings_file());
     crate::debug!("settings: reading system theme");
     theme::refresh_system_theme();
     crate::debug!("settings: starting eframe");
-    let window_state = crate::window_state::WindowState::new(&paths, "settings", [size::SETTINGS_WIDTH, size::SETTINGS_HEIGHT]);
+    let default_height = if settings.welcome_complete { size::SETTINGS_HEIGHT } else { 720.0_f32.max(size::SETTINGS_HEIGHT) };
+    let window_state = crate::window_state::WindowState::new(&paths, "settings", [size::SETTINGS_WIDTH, default_height]);
     let options = eframe::NativeOptions {
         viewport: window_state.viewport(
             egui::ViewportBuilder::default()
                 .with_title("Settings — Arcade Find")
                 .with_app_id(crate::identity::DESKTOP_ID)
-                .with_inner_size([size::SETTINGS_WIDTH, size::SETTINGS_HEIGHT])
+                .with_inner_size([size::SETTINGS_WIDTH, default_height])
                 .with_min_inner_size([size::WINDOW_MIN_WIDTH, size::WINDOW_MIN_HEIGHT])
                 .with_icon(egui::IconData { rgba: crate::ui::icons::app_icon_rgba(64), width: 64, height: 64 }),
         ),
@@ -248,10 +268,11 @@ impl SettingsApp {
             }
         });
         let exclude_names = settings.exclude_names.join(", ");
-        let (watch_tx, settings_path, focus_path, watch_ctx) = (tx.clone(), paths.settings_file(), focus_request(&paths), ctx.clone());
+        let (watch_tx, settings_path, focus_path, close_path, watch_ctx) =
+            (tx.clone(), paths.settings_file(), focus_request(&paths), close_request(&paths), ctx.clone());
         let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else { return };
-            forward_watch_event(&event, &settings_path, &focus_path, &watch_tx, &watch_ctx);
+            forward_watch_event(&event, &settings_path, &focus_path, &close_path, &watch_tx, &watch_ctx);
         })
         .ok();
         for dir in [&paths.config, &paths.runtime] {
@@ -524,6 +545,11 @@ impl SettingsApp {
                 Bg::Focus => {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                Bg::Close => {
+                    self.notify_close.store(false, Ordering::Relaxed);
+                    self.closing = true;
+                    let _ = std::fs::remove_file(close_request(&self.paths));
                 }
             }
         }
@@ -1665,6 +1691,7 @@ mod tests {
     fn settings_watcher_does_not_feed_its_own_reads_back_into_the_ui() {
         let settings = Path::new("settings.json");
         let focus = Path::new("settings.focus");
+        let close = Path::new("settings.close");
         let (tx, rx) = channel();
         let ctx = egui::Context::default();
         for kind in [
@@ -1672,19 +1699,36 @@ mod tests {
             notify::EventKind::Access(notify::event::AccessKind::Open(notify::event::AccessMode::Read)),
             notify::EventKind::Access(notify::event::AccessKind::Close(notify::event::AccessMode::Read)),
         ] {
-            forward_watch_event(&notify::Event::new(kind).add_path(settings.into()), settings, focus, &tx, &ctx);
+            forward_watch_event(&notify::Event::new(kind).add_path(settings.into()), settings, focus, close, &tx, &ctx);
             assert!(rx.try_recv().is_err(), "reading the settings file must not enqueue another read");
         }
         forward_watch_event(
             &notify::Event::new(notify::EventKind::Modify(notify::event::ModifyKind::Data(notify::event::DataChange::Content))).add_path(settings.into()),
             settings,
             focus,
+            close,
             &tx,
             &ctx,
         );
         assert!(matches!(rx.try_recv(), Ok(Bg::SettingsChanged)), "real edits still reload");
-        forward_watch_event(&notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::File)).add_path(focus.into()), settings, focus, &tx, &ctx);
+        forward_watch_event(
+            &notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::File)).add_path(focus.into()),
+            settings,
+            focus,
+            close,
+            &tx,
+            &ctx,
+        );
         assert!(matches!(rx.try_recv(), Ok(Bg::Focus)), "second launches still focus Settings");
+        forward_watch_event(
+            &notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::File)).add_path(close.into()),
+            settings,
+            focus,
+            close,
+            &tx,
+            &ctx,
+        );
+        assert!(matches!(rx.try_recv(), Ok(Bg::Close)), "resident quit closes Settings");
     }
 
     #[test]
