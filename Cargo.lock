@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "arcade-find"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "find-core"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "arcade-link",
  "crc32fast",

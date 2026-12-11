@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-11
+
+### Fixed
+- **Windows: `--restart` IPC channel reliability.** Windows Named Pipe names now include the resident process ID, eliminating the `Access is denied (os error 5)` collision during `--restart` that could leave the restarted resident deaf to `--status`, `--show`, `--toggle`, and `--quit`.
+- **Settings window lifecycle and overlay stacking.** Opening Settings now hides the search overlay, and quitting Find (`--quit` or tray Quit) cleanly closes any open Settings window instead of leaving it orphaned.
+- **Windows: local file index storage.** The machine-local `index.bin` file now lives under `%LOCALAPPDATA%\Arcade\Find\` instead of Roaming `%APPDATA%` (migrating an existing index automatically on first run).
+- **Windows: Welcome height, `--help` wording, and rename validation.** First-run Settings opens tall enough to fit all three Welcome steps cleanly at 125% DPI, `--help` reflects the Windows per-user installer, and rename validation now rejects Windows reserved device names (`CON`, `NUL`, `COM1`..`9`, `LPT1`..`9`) and trailing dots/spaces up front.
+
 ## [1.1.1] - 2026-12-01
 
 ### Fixed
