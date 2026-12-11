@@ -294,7 +294,7 @@ The Rust crates are those of every platform's build (each build includes only it
 - pico-args 0.5.0 (MIT) — https://github.com/RazrFalcon/pico-args
 - pin-project 1.1.13 (Apache-2.0 OR MIT) — https://github.com/taiki-e/pin-project
 - pin-project-internal 1.1.13 (Apache-2.0 OR MIT) — https://github.com/taiki-e/pin-project
-- pin-project-lite 0.2.17 (Apache-2.0 OR MIT) — https://github.com/taiki-e/pin-project-lite
+- pin-project-lite 0.2.19 (Apache-2.0 OR MIT) — https://github.com/taiki-e/pin-project-lite
 - piper 0.2.5 (MIT OR Apache-2.0) — https://github.com/smol-rs/piper
 - plain 0.2.3 (MIT/Apache-2.0) — https://github.com/randomites/plain
 - png 0.17.16 (MIT OR Apache-2.0) — https://github.com/image-rs/image-png
@@ -340,10 +340,10 @@ The Rust crates are those of every platform's build (each build includes only it
 - scopeguard 1.2.0 (MIT OR Apache-2.0) — https://github.com/bluss/scopeguard
 - self_cell 1.3.0 (Apache-2.0 OR GPL-2.0-only) — https://github.com/Voultapher/self_cell
 - semver 1.0.28 (MIT OR Apache-2.0) — https://github.com/dtolnay/semver
-- serde 1.0.229 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
-- serde_core 1.0.229 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
-- serde_derive 1.0.229 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
-- serde_json 1.0.154 (MIT OR Apache-2.0) — https://github.com/serde-rs/json
+- serde 1.0.230 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
+- serde_core 1.0.230 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
+- serde_derive 1.0.230 (MIT OR Apache-2.0) — https://github.com/serde-rs/serde
+- serde_json 1.0.157 (MIT OR Apache-2.0) — https://github.com/serde-rs/json
 - serde_repr 0.1.21 (MIT OR Apache-2.0) — https://github.com/dtolnay/serde-repr
 - serde_spanned 0.6.9 (MIT OR Apache-2.0) — https://github.com/toml-rs/toml
 - signal-hook-registry 1.4.8 (MIT OR Apache-2.0) — https://github.com/vorner/signal-hook
@@ -536,7 +536,7 @@ another program or library. Windows and macOS packages hold only Find's own prog
 
 ## Licence texts
 
-### 1. Used by `assets/glyphs/*.svg`, `assets/app-icon/` (from Arcade Link `design/glyphs/`, `design/app-icons/find/`, tag `v1.1.4` (commit `e60ac39`)), `packaging/windows/arcade.iss`, `arcade-integration.ps1` (from Arcade Link `packaging/windows/`, tag `v0.3.0` (commit `33650a8`; unchanged in `v0.4.5`)), arcade-link 1.1.4, async-trait 0.1.92, itoa 1.0.18, libc 0.2.191, litrs 1.0.0, num_enum 0.7.6, num_enum_derive 0.7.6, pastey 0.2.3, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_repr 0.1.21, syn 2.0.119, syn 3.0.7, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26
+### 1. Used by `assets/glyphs/*.svg`, `assets/app-icon/` (from Arcade Link `design/glyphs/`, `design/app-icons/find/`, tag `v1.1.4` (commit `e60ac39`)), `packaging/windows/arcade.iss`, `arcade-integration.ps1` (from Arcade Link `packaging/windows/`, tag `v0.3.0` (commit `33650a8`; unchanged in `v0.4.5`)), arcade-link 1.1.4, async-trait 0.1.92, itoa 1.0.18, libc 0.2.191, litrs 1.0.0, num_enum 0.7.6, num_enum_derive 0.7.6, pastey 0.2.3, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustversion 1.0.23, semver 1.0.28, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, serde_repr 0.1.21, syn 2.0.119, syn 3.0.7, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26
 
 ```text
                               Apache License
@@ -772,7 +772,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 4. Used by ab_glyph 0.2.32, ab_glyph_rasterizer 0.1.10, android-activity 0.6.1, arboard 3.7.0, fdeflate 0.3.7, field-offset 0.3.6, half 2.7.1, image 0.25.10, linebender_resource_handle 0.1.1, miniz_oxide 0.8.9, miniz_oxide 0.9.1, naga 27.0.3, num-conv 0.2.2, owned_ttf_parser 0.25.1, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.17, portable-atomic 1.15.0, portable-atomic-util 0.2.8, raw-window-handle 0.6.2, resvg 0.45.1, simdutf8 0.1.5, tauri-winrt-notification 0.7.3, time 0.3.55, time-core 0.1.9, tiny-xlib 0.2.5, usvg 0.45.1, wgpu 27.0.1, wgpu-core 27.0.3, wgpu-core-deps-windows-linux-android 27.0.0, wgpu-hal 27.0.4, wgpu-types 27.0.1, widestring 1.2.1
+### 4. Used by ab_glyph 0.2.32, ab_glyph_rasterizer 0.1.10, android-activity 0.6.1, arboard 3.7.0, fdeflate 0.3.7, field-offset 0.3.6, half 2.7.1, image 0.25.10, linebender_resource_handle 0.1.1, miniz_oxide 0.8.9, miniz_oxide 0.9.1, naga 27.0.3, num-conv 0.2.2, owned_ttf_parser 0.25.1, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.19, portable-atomic 1.15.0, portable-atomic-util 0.2.8, raw-window-handle 0.6.2, resvg 0.45.1, simdutf8 0.1.5, tauri-winrt-notification 0.7.3, time 0.3.55, time-core 0.1.9, tiny-xlib 0.2.5, usvg 0.45.1, wgpu 27.0.1, wgpu-core 27.0.3, wgpu-core-deps-windows-linux-android 27.0.0, wgpu-hal 27.0.4, wgpu-types 27.0.1, widestring 1.2.1
 
 ```text
                                  Apache License
@@ -1406,7 +1406,7 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### 14. Used by adler2 2.0.1, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.4.2, async-process 2.5.0, async-recursion 1.2.0, async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.92, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, displaydoc 0.2.7, endi 1.1.1, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, futures-lite 2.6.1, glow 0.16.0, hermit-abi 0.5.3, itoa 1.0.18, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, num_enum 0.7.6, num_enum_derive 0.7.6, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, pastey 0.2.3, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.17, piper 0.2.5, polling 3.11.0, portable-atomic 1.15.0, portable-atomic-util 0.2.8, proc-macro-crate 1.3.1, proc-macro-crate 2.0.2, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 1.1.0, rustc-hash 2.1.3, rustix 0.38.44, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_repr 0.1.21, simd_cesu8 1.2.0, smol_str 0.2.2, smol_str 0.3.2, syn 1.0.109, syn 2.0.119, syn 3.0.7, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26, wasi 0.11.1+wasi-snapshot-preview1, wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1, x11 2.21.0, x11-dl 2.21.0, zbus-lockstep 0.5.2, zbus-lockstep-macros 0.5.2, zmij 1.0.23, zvariant_utils 4.2.0
+### 14. Used by adler2 2.0.1, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.4.2, async-process 2.5.0, async-recursion 1.2.0, async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.92, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, displaydoc 0.2.7, endi 1.1.1, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, futures-lite 2.6.1, glow 0.16.0, hermit-abi 0.5.3, itoa 1.0.18, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, num_enum 0.7.6, num_enum_derive 0.7.6, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, pastey 0.2.3, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.19, piper 0.2.5, polling 3.11.0, portable-atomic 1.15.0, portable-atomic-util 0.2.8, proc-macro-crate 1.3.1, proc-macro-crate 2.0.2, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 1.1.0, rustc-hash 2.1.3, rustix 0.38.44, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, serde_repr 0.1.21, simd_cesu8 1.2.0, smol_str 0.2.2, smol_str 0.3.2, syn 1.0.109, syn 2.0.119, syn 3.0.7, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26, wasi 0.11.1+wasi-snapshot-preview1, wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1, x11 2.21.0, x11-dl 2.21.0, zbus-lockstep 0.5.2, zbus-lockstep-macros 0.5.2, zmij 1.0.23, zvariant_utils 4.2.0
 
 ```text
 Permission is hereby granted, free of charge, to any
