@@ -1,0 +1,554 @@
+{
+  "comment": "Link 1.4 ranking (SPEC §5.7). `normalize`: how text compares. `tiers`: how one query matches one row (null: no match). `order`: the ids that match, best first. Order: tier (alias, title, prefix, word, keyword, contains; all for an empty query), then frecency (higher first), then score (higher first), then normalized title, then input order. `frecency`: each pick adds 1 to the decayed total (capped at maxScore), value = total * 0.5^(age/halfLife); compare with a relative tolerance of 1e-9.",
+  "tierOrder": [
+    "alias",
+    "title",
+    "prefix",
+    "word",
+    "keyword",
+    "contains",
+    "all"
+  ],
+  "normalize": [
+    {
+      "in": "  Google   Chrome ",
+      "out": "google chrome"
+    },
+    {
+      "in": "FIREFOX",
+      "out": "firefox"
+    },
+    {
+      "in": "\tÉcran\n",
+      "out": "écran"
+    },
+    {
+      "in": "",
+      "out": ""
+    }
+  ],
+  "tiers": [
+    {
+      "query": "ff",
+      "candidate": {
+        "title": "Firefox",
+        "aliases": [
+          "FF"
+        ]
+      },
+      "tier": "alias"
+    },
+    {
+      "query": "firefox",
+      "candidate": {
+        "title": "Firefox",
+        "aliases": [
+          "ff"
+        ]
+      },
+      "tier": "title"
+    },
+    {
+      "query": " Fire ",
+      "candidate": {
+        "title": "Firefox"
+      },
+      "tier": "prefix"
+    },
+    {
+      "query": "chrome",
+      "candidate": {
+        "title": "Google Chrome"
+      },
+      "tier": "word"
+    },
+    {
+      "query": "chr",
+      "candidate": {
+        "title": "google-chrome"
+      },
+      "tier": "word"
+    },
+    {
+      "query": "chrome",
+      "candidate": {
+        "title": "Google  Chrome Beta"
+      },
+      "tier": "word"
+    },
+    {
+      "query": "google chr",
+      "candidate": {
+        "title": "Open Google Chrome"
+      },
+      "tier": "word"
+    },
+    {
+      "query": "brow",
+      "candidate": {
+        "title": "Firefox",
+        "keywords": [
+          "Web Browser",
+          "browser"
+        ]
+      },
+      "tier": "keyword"
+    },
+    {
+      "query": "f",
+      "candidate": {
+        "title": "Mozilla",
+        "aliases": [
+          "ffx"
+        ]
+      },
+      "tier": "keyword"
+    },
+    {
+      "query": "web",
+      "candidate": {
+        "title": "Firefox",
+        "keywords": [
+          "the web"
+        ]
+      },
+      "tier": null
+    },
+    {
+      "query": "fox",
+      "candidate": {
+        "title": "Firefox"
+      },
+      "tier": "contains"
+    },
+    {
+      "query": "rome",
+      "candidate": {
+        "title": "Google Chrome"
+      },
+      "tier": "contains"
+    },
+    {
+      "query": "zzz",
+      "candidate": {
+        "title": "Firefox",
+        "keywords": [
+          "browser"
+        ],
+        "aliases": [
+          "ff"
+        ]
+      },
+      "tier": null
+    },
+    {
+      "query": "",
+      "candidate": {
+        "title": "Firefox"
+      },
+      "tier": "all"
+    },
+    {
+      "query": "   ",
+      "candidate": {
+        "title": "Firefox"
+      },
+      "tier": "all"
+    }
+  ],
+  "order": [
+    {
+      "name": "alias beats title",
+      "query": "term",
+      "candidates": [
+        {
+          "id": "konsole",
+          "title": "Terminal"
+        },
+        {
+          "id": "kitty",
+          "title": "Kitty",
+          "aliases": [
+            "term"
+          ]
+        }
+      ],
+      "expect": [
+        "kitty",
+        "konsole"
+      ]
+    },
+    {
+      "name": "tiers in order",
+      "query": "code",
+      "candidates": [
+        {
+          "id": "contains",
+          "title": "Barcode"
+        },
+        {
+          "id": "keyword",
+          "title": "Editor",
+          "keywords": [
+            "code"
+          ]
+        },
+        {
+          "id": "word",
+          "title": "VS Code"
+        },
+        {
+          "id": "prefix",
+          "title": "Codeblocks"
+        },
+        {
+          "id": "title",
+          "title": "Code"
+        },
+        {
+          "id": "none",
+          "title": "Notes"
+        }
+      ],
+      "expect": [
+        "title",
+        "prefix",
+        "word",
+        "keyword",
+        "contains"
+      ]
+    },
+    {
+      "name": "frecency orders within a tier",
+      "query": "fi",
+      "candidates": [
+        {
+          "id": "files",
+          "title": "Files",
+          "frecency": 0.5
+        },
+        {
+          "id": "firefox",
+          "title": "Firefox",
+          "frecency": 3.0
+        },
+        {
+          "id": "figma",
+          "title": "Figma"
+        }
+      ],
+      "expect": [
+        "firefox",
+        "files",
+        "figma"
+      ]
+    },
+    {
+      "name": "frecency never lifts a row over a better tier",
+      "query": "files",
+      "candidates": [
+        {
+          "id": "fz",
+          "title": "Files Zilla",
+          "frecency": 50.0
+        },
+        {
+          "id": "f",
+          "title": "Files"
+        }
+      ],
+      "expect": [
+        "f",
+        "fz"
+      ]
+    },
+    {
+      "name": "score breaks frecency ties",
+      "query": "p",
+      "candidates": [
+        {
+          "id": "a",
+          "title": "Paint",
+          "score": 10
+        },
+        {
+          "id": "b",
+          "title": "Photos",
+          "score": 90
+        },
+        {
+          "id": "c",
+          "title": "Pages",
+          "score": 90,
+          "frecency": 0.1
+        }
+      ],
+      "expect": [
+        "c",
+        "b",
+        "a"
+      ]
+    },
+    {
+      "name": "title breaks score ties, then input order",
+      "query": "s",
+      "candidates": [
+        {
+          "id": "2",
+          "title": "Slack"
+        },
+        {
+          "id": "1",
+          "title": "Signal"
+        },
+        {
+          "id": "3",
+          "title": "signal"
+        }
+      ],
+      "expect": [
+        "1",
+        "3",
+        "2"
+      ]
+    },
+    {
+      "name": "empty query lists everything by use",
+      "query": "",
+      "candidates": [
+        {
+          "id": "a",
+          "title": "Alpha"
+        },
+        {
+          "id": "b",
+          "title": "Beta",
+          "frecency": 2.0
+        },
+        {
+          "id": "c",
+          "title": "Gamma",
+          "score": 5
+        }
+      ],
+      "expect": [
+        "b",
+        "c",
+        "a"
+      ]
+    }
+  ],
+  "frecency": {
+    "halfLifeDays": 14,
+    "maxScore": 100,
+    "maxEntries": 512,
+    "cases": [
+      {
+        "name": "one pick",
+        "uses": [
+          0
+        ],
+        "at": 0,
+        "value": 1.0
+      },
+      {
+        "name": "one pick, one half-life later",
+        "uses": [
+          0
+        ],
+        "at": 1209600,
+        "value": 0.5
+      },
+      {
+        "name": "two picks at once",
+        "uses": [
+          0,
+          0
+        ],
+        "at": 604800,
+        "value": 1.4142135623730951
+      },
+      {
+        "name": "picks spread out",
+        "uses": [
+          0,
+          86400,
+          864000
+        ],
+        "at": 1036800,
+        "value": 2.037833114180894
+      },
+      {
+        "name": "a clock that went back counts as no age",
+        "uses": [
+          8640000
+        ],
+        "at": 4320000,
+        "value": 1.0
+      },
+      {
+        "name": "never picked",
+        "uses": [],
+        "at": 0,
+        "value": 0.0
+      },
+      {
+        "name": "capped",
+        "uses": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "at": 0,
+        "value": 100.0
+      }
+    ]
+  }
+}

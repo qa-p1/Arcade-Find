@@ -923,6 +923,7 @@ mod tests {
             pinned: false,
             section: None,
             missing: false,
+            peer: None,
         }
     }
 

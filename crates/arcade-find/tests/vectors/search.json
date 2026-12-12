@@ -1,0 +1,887 @@
+{
+  "comment": "Link 1.4 search providers (SPEC §4.5). `items`: how a reader parses one SearchItem (expect null: dropped). `provider`: the manifest `search` field (null: absent). `limits`: search.query's effective limit. `run`: search.run params as the provider's handler sees them (null: denied invalid_params). `merge`: rows from several providers merged by mergeKey. `snapshots`: snapshot documents a caller reads (null: ignored). `caps`: the shared numbers.",
+  "caps": {
+    "defaultLimit": 8,
+    "maxLimit": 20,
+    "providerBudgetMs": 80,
+    "callerBudgetMs": 120,
+    "snapshotMaxItems": 2000,
+    "snapshotMaxBytes": 524288,
+    "snapshotSchema": 1,
+    "snapshotDir": "search"
+  },
+  "items": [
+    {
+      "name": "full",
+      "item": {
+        "id": "org.mozilla.firefox",
+        "title": "Firefox",
+        "subtitle": "Web browser",
+        "kind": "app",
+        "icon": "/usr/share/icons/firefox.png",
+        "keywords": [
+          "browser",
+          "web"
+        ],
+        "aliases": [
+          "ff"
+        ],
+        "mergeKey": "app:org.mozilla.firefox",
+        "score": 70,
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open",
+            "default": true,
+            "effects": [
+              "launch-apps"
+            ]
+          },
+          {
+            "id": "reveal",
+            "title": "Show in folder"
+          }
+        ]
+      },
+      "expect": {
+        "id": "org.mozilla.firefox",
+        "title": "Firefox",
+        "subtitle": "Web browser",
+        "kind": "app",
+        "icon": "/usr/share/icons/firefox.png",
+        "keywords": [
+          "browser",
+          "web"
+        ],
+        "aliases": [
+          "ff"
+        ],
+        "mergeKey": "app:org.mozilla.firefox",
+        "score": 70,
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open",
+            "default": true,
+            "effects": [
+              "launch-apps"
+            ]
+          },
+          {
+            "id": "reveal",
+            "title": "Show in folder"
+          }
+        ]
+      },
+      "defaultAction": "open"
+    },
+    {
+      "name": "minimal, first action is the default",
+      "item": {
+        "id": "a",
+        "title": "A",
+        "kind": "tool",
+        "actions": [
+          {
+            "id": "run",
+            "title": "Run"
+          },
+          {
+            "id": "info",
+            "title": "About"
+          }
+        ]
+      },
+      "expect": {
+        "id": "a",
+        "title": "A",
+        "kind": "tool",
+        "actions": [
+          {
+            "id": "run",
+            "title": "Run"
+          },
+          {
+            "id": "info",
+            "title": "About"
+          }
+        ]
+      },
+      "defaultAction": "run"
+    },
+    {
+      "name": "default marked on the second action",
+      "item": {
+        "id": "a",
+        "title": "A",
+        "kind": "tool",
+        "actions": [
+          {
+            "id": "info",
+            "title": "About"
+          },
+          {
+            "id": "run",
+            "title": "Run",
+            "default": true
+          }
+        ]
+      },
+      "expect": {
+        "id": "a",
+        "title": "A",
+        "kind": "tool",
+        "actions": [
+          {
+            "id": "info",
+            "title": "About"
+          },
+          {
+            "id": "run",
+            "title": "Run",
+            "default": true
+          }
+        ]
+      },
+      "defaultAction": "run"
+    },
+    {
+      "name": "windows icon path",
+      "item": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "icon": "C:\\Icons\\a.png",
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "expect": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "icon": "C:\\Icons\\a.png",
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "defaultAction": "open"
+    },
+    {
+      "name": "malformed optional fields read as absent",
+      "item": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "subtitle": 5,
+        "icon": "relative/a.png",
+        "keywords": "browser",
+        "aliases": [
+          1,
+          "x"
+        ],
+        "mergeKey": "",
+        "score": 101,
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "expect": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "aliases": [
+          "x"
+        ],
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "defaultAction": "open"
+    },
+    {
+      "name": "negative or fractional score is absent",
+      "item": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "score": -1,
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "expect": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "defaultAction": "open"
+    },
+    {
+      "name": "actions without id or title are dropped",
+      "item": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "actions": [
+          {
+            "id": "",
+            "title": "x"
+          },
+          {
+            "id": "y"
+          },
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "expect": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "defaultAction": "open"
+    },
+    {
+      "name": "whitespace is trimmed",
+      "item": {
+        "id": " a ",
+        "title": " A ",
+        "kind": " app ",
+        "actions": [
+          {
+            "id": " open ",
+            "title": " Open "
+          }
+        ]
+      },
+      "expect": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "defaultAction": "open"
+    },
+    {
+      "name": "no actions",
+      "item": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "actions": []
+      },
+      "expect": null
+    },
+    {
+      "name": "only broken actions",
+      "item": {
+        "id": "a",
+        "title": "A",
+        "kind": "app",
+        "actions": [
+          {
+            "title": "x"
+          }
+        ]
+      },
+      "expect": null
+    },
+    {
+      "name": "missing id",
+      "item": {
+        "title": "A",
+        "kind": "app",
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "expect": null
+    },
+    {
+      "name": "empty title",
+      "item": {
+        "id": "a",
+        "title": "  ",
+        "kind": "app",
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "expect": null
+    },
+    {
+      "name": "missing kind",
+      "item": {
+        "id": "a",
+        "title": "A",
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "expect": null
+    },
+    {
+      "name": "id is a number",
+      "item": {
+        "id": 1,
+        "title": "A",
+        "kind": "app",
+        "actions": [
+          {
+            "id": "open",
+            "title": "Open"
+          }
+        ]
+      },
+      "expect": null
+    },
+    {
+      "name": "not an object",
+      "item": [
+        "a"
+      ],
+      "expect": null
+    }
+  ],
+  "provider": [
+    {
+      "name": "live",
+      "value": {
+        "mode": "live",
+        "title": "Tools",
+        "kinds": [
+          "tool"
+        ]
+      },
+      "expect": {
+        "mode": "live",
+        "title": "Tools",
+        "kinds": [
+          "tool"
+        ]
+      }
+    },
+    {
+      "name": "snapshot without kinds",
+      "value": {
+        "mode": "snapshot",
+        "title": "Apps"
+      },
+      "expect": {
+        "mode": "snapshot",
+        "title": "Apps"
+      }
+    },
+    {
+      "name": "non-string kinds are skipped",
+      "value": {
+        "mode": "live",
+        "title": "Clips",
+        "kinds": [
+          "clip",
+          3
+        ]
+      },
+      "expect": {
+        "mode": "live",
+        "title": "Clips",
+        "kinds": [
+          "clip"
+        ]
+      },
+      "problem": true
+    },
+    {
+      "name": "unknown mode",
+      "value": {
+        "mode": "push",
+        "title": "Apps"
+      },
+      "expect": null,
+      "problem": true
+    },
+    {
+      "name": "missing title",
+      "value": {
+        "mode": "live"
+      },
+      "expect": null,
+      "problem": true
+    },
+    {
+      "name": "not an object",
+      "value": "live",
+      "expect": null,
+      "problem": true
+    }
+  ],
+  "limits": [
+    {
+      "limit": null,
+      "effective": 8
+    },
+    {
+      "limit": 0,
+      "effective": 1
+    },
+    {
+      "limit": 5,
+      "effective": 5
+    },
+    {
+      "limit": 20,
+      "effective": 20
+    },
+    {
+      "limit": 99,
+      "effective": 20
+    }
+  ],
+  "run": [
+    {
+      "name": "item object",
+      "params": {
+        "item": {
+          "id": "firefox",
+          "title": "Forged title"
+        },
+        "action": "open",
+        "context": {
+          "source": "arcade.find",
+          "interactive": true,
+          "reason": "user-pick"
+        }
+      },
+      "expect": {
+        "item": "firefox",
+        "action": "open",
+        "source": "arcade.find",
+        "interactive": true,
+        "reason": "user-pick"
+      }
+    },
+    {
+      "name": "bare id, default context",
+      "params": {
+        "item": "firefox",
+        "action": "open"
+      },
+      "expect": {
+        "item": "firefox",
+        "action": "open",
+        "source": "",
+        "interactive": true,
+        "reason": "user-pick"
+      }
+    },
+    {
+      "name": "item without id",
+      "params": {
+        "item": {
+          "title": "x"
+        },
+        "action": "open"
+      },
+      "expect": null
+    },
+    {
+      "name": "empty action",
+      "params": {
+        "item": "firefox",
+        "action": ""
+      },
+      "expect": null
+    },
+    {
+      "name": "missing action",
+      "params": {
+        "item": "firefox"
+      },
+      "expect": null
+    },
+    {
+      "name": "item is a number",
+      "params": {
+        "item": 4,
+        "action": "open"
+      },
+      "expect": null
+    }
+  ],
+  "merge": [
+    {
+      "name": "higher score owns, others go to Ctrl+K",
+      "rows": [
+        {
+          "app": "arcade.control",
+          "item": {
+            "id": "ff",
+            "title": "Firefox",
+            "kind": "app",
+            "mergeKey": "app:org.mozilla.firefox",
+            "score": 40,
+            "actions": [
+              {
+                "id": "open",
+                "title": "Open",
+                "default": true
+              },
+              {
+                "id": "uninstall",
+                "title": "Uninstall"
+              }
+            ]
+          }
+        },
+        {
+          "app": "arcade.box",
+          "item": {
+            "id": "case",
+            "title": "Change case",
+            "kind": "tool",
+            "actions": [
+              {
+                "id": "run",
+                "title": "Run"
+              }
+            ]
+          }
+        },
+        {
+          "app": "arcade.wheel",
+          "item": {
+            "id": "slot-3",
+            "title": "Firefox",
+            "kind": "app",
+            "mergeKey": "app:org.mozilla.firefox",
+            "score": 90,
+            "actions": [
+              {
+                "id": "open",
+                "title": "Open"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "app": "arcade.wheel",
+          "id": "slot-3",
+          "others": [
+            {
+              "app": "arcade.control",
+              "item": "ff",
+              "action": "open"
+            },
+            {
+              "app": "arcade.control",
+              "item": "ff",
+              "action": "uninstall"
+            }
+          ]
+        },
+        {
+          "app": "arcade.box",
+          "id": "case",
+          "others": []
+        }
+      ]
+    },
+    {
+      "name": "a tie keeps the earlier row; missing score counts 0",
+      "rows": [
+        {
+          "app": "arcade.find",
+          "item": {
+            "id": "/home/u/a.txt",
+            "title": "a.txt",
+            "kind": "file",
+            "mergeKey": "file:/home/u/a.txt",
+            "actions": [
+              {
+                "id": "open",
+                "title": "Open"
+              }
+            ]
+          }
+        },
+        {
+          "app": "arcade.shelf",
+          "item": {
+            "id": "7",
+            "title": "a.txt",
+            "kind": "shelf-item",
+            "mergeKey": "file:/home/u/a.txt",
+            "score": 0,
+            "actions": [
+              {
+                "id": "remove",
+                "title": "Remove from Shelf"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "app": "arcade.find",
+          "id": "/home/u/a.txt",
+          "others": [
+            {
+              "app": "arcade.shelf",
+              "item": "7",
+              "action": "remove"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no mergeKey never merges",
+      "rows": [
+        {
+          "app": "arcade.a",
+          "item": {
+            "id": "x",
+            "title": "Same",
+            "kind": "app",
+            "actions": [
+              {
+                "id": "open",
+                "title": "Open"
+              }
+            ]
+          }
+        },
+        {
+          "app": "arcade.b",
+          "item": {
+            "id": "x",
+            "title": "Same",
+            "kind": "app",
+            "actions": [
+              {
+                "id": "open",
+                "title": "Open"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "app": "arcade.a",
+          "id": "x",
+          "others": []
+        },
+        {
+          "app": "arcade.b",
+          "id": "x",
+          "others": []
+        }
+      ]
+    },
+    {
+      "name": "three-way merge keeps every other action in arrival order",
+      "rows": [
+        {
+          "app": "arcade.a",
+          "item": {
+            "id": "1",
+            "title": "T",
+            "kind": "app",
+            "mergeKey": "k",
+            "score": 10,
+            "actions": [
+              {
+                "id": "a1",
+                "title": "A1"
+              }
+            ]
+          }
+        },
+        {
+          "app": "arcade.b",
+          "item": {
+            "id": "2",
+            "title": "T",
+            "kind": "app",
+            "mergeKey": "k",
+            "score": 50,
+            "actions": [
+              {
+                "id": "b1",
+                "title": "B1"
+              }
+            ]
+          }
+        },
+        {
+          "app": "arcade.c",
+          "item": {
+            "id": "3",
+            "title": "T",
+            "kind": "app",
+            "mergeKey": "k",
+            "score": 20,
+            "actions": [
+              {
+                "id": "c1",
+                "title": "C1"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "app": "arcade.b",
+          "id": "2",
+          "others": [
+            {
+              "app": "arcade.a",
+              "item": "1",
+              "action": "a1"
+            },
+            {
+              "app": "arcade.c",
+              "item": "3",
+              "action": "c1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "snapshots": [
+    {
+      "name": "valid",
+      "file": "arcade.control.json",
+      "document": {
+        "schema": 1,
+        "app": "arcade.control",
+        "writtenAt": "2026-12-12T10:00:00Z",
+        "items": [
+          {
+            "id": "firefox",
+            "title": "Firefox",
+            "kind": "app",
+            "actions": [
+              {
+                "id": "open",
+                "title": "Open"
+              }
+            ]
+          },
+          {
+            "id": "bad",
+            "title": "Bad",
+            "kind": "app",
+            "actions": []
+          }
+        ]
+      },
+      "expectItems": [
+        "firefox"
+      ]
+    },
+    {
+      "name": "later schema is read",
+      "file": "arcade.control.json",
+      "document": {
+        "schema": 2,
+        "app": "arcade.control",
+        "items": [],
+        "future": true
+      },
+      "expectItems": []
+    },
+    {
+      "name": "written for another app",
+      "file": "arcade.control.json",
+      "document": {
+        "schema": 1,
+        "app": "arcade.box",
+        "items": []
+      },
+      "expectItems": null
+    },
+    {
+      "name": "no items array",
+      "file": "arcade.control.json",
+      "document": {
+        "schema": 1,
+        "app": "arcade.control",
+        "items": {}
+      },
+      "expectItems": null
+    },
+    {
+      "name": "schema 0",
+      "file": "arcade.control.json",
+      "document": {
+        "schema": 0,
+        "app": "arcade.control",
+        "items": []
+      },
+      "expectItems": null
+    }
+  ],
+  "errors": [
+    {
+      "name": "unknown item",
+      "wire": {
+        "code": "not_found",
+        "message": "no item x",
+        "reason": "not_found"
+      },
+      "app": "Arcade Control",
+      "message": "Arcade Control no longer has this item."
+    }
+  ]
+}

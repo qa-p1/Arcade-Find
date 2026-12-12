@@ -35,6 +35,7 @@ fn row(path: &str, size: Option<u64>, age_days: i64, hl: &[(usize, usize)]) -> R
         pinned: false,
         section: None,
         missing: false,
+        peer: None,
     }
 }
 

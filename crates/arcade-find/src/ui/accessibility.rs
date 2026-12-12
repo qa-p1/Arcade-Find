@@ -288,6 +288,7 @@ mod tests {
             pinned: false,
             section: None,
             missing: false,
+            peer: None,
         };
         let items = vec![ActionItem::new(ActionId::CopyPath, "Copy path", Glyph::Copy)];
         overlay.mode = Mode::Actions { all: items.clone(), items, sel: 0, scroll: 0, filter: TextInput::default(), targets: vec![target] };
@@ -326,6 +327,7 @@ mod tests {
             pinned: false,
             section: None,
             missing: false,
+            peer: None,
         };
         overlay.set_results(overlay.seq, vec![row], ResultsInfo { matched: 1, ..Default::default() });
         let update = build(&overlay, 1.25, metrics::SHADOW);

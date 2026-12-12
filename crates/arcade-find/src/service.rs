@@ -1333,6 +1333,7 @@ pub fn row_from_hit(h: &Hit, q: &Query, pins: &Pins) -> Row {
         pinned: pins.contains(&h.path),
         section: None,
         missing: false,
+        peer: None,
     }
 }
 

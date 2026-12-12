@@ -3,6 +3,7 @@
 //! with [`Effect`]s that the controller carries out.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use find_core::kind::Kind;
@@ -28,12 +29,115 @@ pub struct Row {
     pub section: Option<&'static str>,
     /// The file no longer exists (empty state only).
     pub missing: bool,
+    /// Another Arcade app's row (root search); `path` is then only a key.
+    pub peer: Option<Arc<PeerRow>>,
 }
 
 impl Row {
     pub fn link_type(&self) -> &'static str {
         self.kind.link_type()
     }
+
+    pub fn is_peer(&self) -> bool {
+        self.peer.is_some()
+    }
+
+    /// The key an alias points at: `file:<path>` or `peer:<app>/<id>`.
+    pub fn alias_key(&self) -> String {
+        match &self.peer {
+            Some(p) => crate::root::peer_key(&p.app, &p.item.id),
+            None => crate::root::file_key(&self.path),
+        }
+    }
+}
+
+/// A decoded picture (a peer's icon, Look's thumbnail), shared, compared by identity.
+#[derive(Clone)]
+pub struct Picture(pub Arc<resvg::tiny_skia::Pixmap>);
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({}x{})", self.0.width(), self.0.height())
+    }
+}
+
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// A row another Arcade app answered for the query (root search). Find only
+/// lists it; the app runs it (`search.run`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PeerRow {
+    pub app: String,
+    pub app_name: String,
+    pub item: crate::root::SearchItem,
+    /// The app writes a snapshot (it may have to be started to run a pick).
+    pub snapshot: bool,
+    /// The section goes before files (an exact alias or title match).
+    pub lead: bool,
+    /// Other apps' copies of the same thing (same `mergeKey`): (app, app name, item).
+    pub others: Vec<(String, String, crate::root::SearchItem)>,
+    pub icon: Option<Picture>,
+}
+
+impl PeerRow {
+    /// A row for `item`: its key path, title, subtitle and section.
+    pub fn row(self, section: &'static str, highlights: Vec<(usize, usize)>) -> Row {
+        let parent = self.item.subtitle.clone().unwrap_or_else(|| self.app_name.clone());
+        Row {
+            path: PathBuf::from(format!("arcade-peer://{}", crate::root::item_key(&self.app, &self.item.id))),
+            name: self.item.title.clone(),
+            parent,
+            size: None,
+            mtime: 0,
+            is_dir: false,
+            is_symlink: false,
+            kind: Kind::Other,
+            highlights,
+            pinned: false,
+            section: Some(section),
+            missing: false,
+            peer: Some(Arc::new(self)),
+        }
+    }
+}
+
+/// A section label for text that isn't known at build time (an app's
+/// section title): kept for the life of the process, at most 32 of them.
+pub fn section_label(text: &str) -> &'static str {
+    static LABELS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut labels = LABELS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = labels.iter().find(|l| **l == text) {
+        return l;
+    }
+    if labels.len() >= 32 {
+        return "Other apps";
+    }
+    let leaked: &'static str = Box::leak(text.to_string().into_boxed_str());
+    labels.push(leaked);
+    leaked
+}
+
+/// The label over file rows when other apps' rows show too.
+pub const FILES: &str = "Files";
+
+/// What the inline preview pane shows for one file: Find's own facts at once,
+/// then Arcade Look's thumbnail and summary when it answers.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Preview {
+    pub path: PathBuf,
+    /// The first lines of a text file (read by Find).
+    pub lines: Vec<String>,
+    /// From Look: a better title, label/value facts, a text excerpt, a thumbnail.
+    pub title: Option<String>,
+    pub details: Vec<(String, String)>,
+    pub excerpt: Vec<String>,
+    pub thumb: Option<Picture>,
+    /// Look was asked and hasn't answered yet.
+    pub looking: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -208,6 +312,11 @@ pub enum ActionId {
     Details,
     /// Another Arcade app's action.
     Peer(PeerAction),
+    /// An action of a peer row's item, run by `app` (the row's owner or an app
+    /// whose copy was merged into it) through `search.run`.
+    Item { app: String, action: String },
+    /// Give the row a short word that finds it first.
+    Alias,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -318,7 +427,10 @@ pub enum Mode {
     Actions { items: Vec<ActionItem>, all: Vec<ActionItem>, sel: usize, scroll: usize, filter: TextInput, targets: Vec<Row> },
     Rename { row: usize, input: TextInput },
     ConfirmTrash { targets: Vec<Row> },
+    /// The inline preview pane (Space, Right, Ctrl+I) for the selected row.
     Details { row: Row },
+    /// Typing an alias for `row`.
+    Alias { row: Row, input: TextInput },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -401,12 +513,22 @@ pub enum Effect {
     },
     /// Open a web search for the text (a fallback row the user picked).
     WebSearch(String),
+    /// Run a peer row's action (`search.run` in the app that owns it).
+    RunItem { row: Row, app: String, action: String },
+    /// Fill the preview pane for this file ([`Overlay::set_preview`]).
+    WantPreview(Row),
+    /// Save `alias` for the row with this key.
+    SetAlias { key: String, alias: String, name: String },
 }
 
 /// Asks the controller things the model can't know.
 pub trait Context {
     /// Look is installed, enabled and accepts these rows.
     fn can_preview(&self, rows: &[Row]) -> bool;
+    /// The user's alias for a row's [`Row::alias_key`], if any.
+    fn alias_of(&self, _key: &str) -> Option<String> {
+        None
+    }
 }
 
 /// Overlay sizes in logical pixels, all from the Arcade design kit
@@ -417,8 +539,11 @@ pub mod metrics {
     pub const WIDTH: f32 = size::LAUNCHER_WIDTH;
     /// The search field.
     pub const BAR: f32 = size::LAUNCHER_SEARCH;
-    /// A two-line result or action row.
-    pub const ROW: f32 = size::ROW_OVERLAY_2;
+    /// A two-line result or action row: launcher size, taller than the kit's
+    /// 52 px overlay row so 15/14 px text reads at arm's length.
+    pub const ROW: f32 = 56.0;
+    /// Rows the preview pane takes.
+    pub const PREVIEW_ROWS: usize = 5;
     /// Space above and below the list.
     pub const LIST_PAD: f32 = SPACE[2];
     /// A section label ("Pinned", "Recent").
@@ -473,6 +598,13 @@ pub struct Overlay {
     hover_ready: bool,
     /// The fallback row the user moved to; `None` is the default one.
     pub fallback_sel: Option<usize>,
+    /// The file rows of the current results (`rows` adds other apps' rows).
+    file_rows: Vec<Row>,
+    /// Other apps' rows for query `peer_seq` (root search).
+    peer_rows: Vec<Row>,
+    peer_seq: u64,
+    /// The preview pane's content for the row it shows.
+    pub preview: Option<Preview>,
 }
 
 impl Default for Overlay {
@@ -502,6 +634,10 @@ impl Default for Overlay {
             hovered_row: None,
             hover_ready: false,
             fallback_sel: None,
+            file_rows: Vec::new(),
+            peer_rows: Vec::new(),
+            peer_seq: 0,
+            preview: None,
         }
     }
 }
@@ -521,6 +657,9 @@ impl Overlay {
         self.want_select = reveal;
         self.fallback_sel = None;
         self.rows.clear();
+        self.file_rows.clear();
+        self.peer_rows.clear();
+        self.preview = None;
         self.info = ResultsInfo::default();
         self.empty_open = self.recent_on_open;
         match query {
@@ -541,6 +680,9 @@ impl Overlay {
         self.visible = false;
         self.mode = Mode::Results;
         self.rows.clear();
+        self.file_rows.clear();
+        self.peer_rows.clear();
+        self.preview = None;
         self.input.clear();
         self.empty_open = false;
         self.want_select = None;
@@ -564,6 +706,7 @@ impl Overlay {
         if self.input.text.trim().is_empty() && !self.empty_open {
             self.seq += 1;
             self.rows.clear();
+            self.file_rows.clear();
             self.info = ResultsInfo::default();
             return vec![];
         }
@@ -589,8 +732,9 @@ impl Overlay {
             self.fallback_sel = None;
         }
         self.shown_seq = seq;
-        self.rows = rows;
+        self.file_rows = rows;
         self.info = info;
+        self.rows = self.compose();
         if let Some(want) = self.want_select.clone() {
             if let Some(i) = self.rows.iter().position(|r| r.path == want) {
                 self.sel = i;
@@ -608,11 +752,94 @@ impl Overlay {
         true
     }
 
+    /// The list for the current query: file rows, with other apps' sections
+    /// after them (or before them when an app's row matches exactly). With
+    /// no other apps' rows it is exactly the file rows, as Find alone shows.
+    fn compose(&self) -> Vec<Row> {
+        let peers: &[Row] = if self.peer_seq == self.seq && self.shown_seq == self.seq { &self.peer_rows } else { &[] };
+        if peers.is_empty() || self.info.content || self.info.empty_state {
+            return self.file_rows.clone();
+        }
+        let lead = |r: &&Row| r.peer.as_ref().is_some_and(|p| p.lead);
+        let mut out: Vec<Row> = peers.iter().filter(lead).cloned().collect();
+        out.extend(self.file_rows.iter().cloned().map(|mut r| {
+            r.section = Some(FILES);
+            r
+        }));
+        out.extend(peers.iter().filter(|r| !lead(r)).cloned());
+        out
+    }
+
+    /// Other apps' rows for query `seq` arrived (root search). Returns
+    /// whether the list changed.
+    pub fn set_peer_results(&mut self, seq: u64, rows: Vec<Row>) -> bool {
+        if seq != self.seq || !matches!(self.mode, Mode::Results | Mode::Details { .. }) {
+            return false;
+        }
+        if rows.is_empty() && self.peer_rows.is_empty() {
+            self.peer_seq = seq;
+            return false;
+        }
+        self.peer_seq = seq;
+        self.peer_rows = rows;
+        if self.shown_seq != seq {
+            // Composed when the file results for this query arrive.
+            return false;
+        }
+        self.hover(None);
+        let keep = if self.nav { self.rows.get(self.sel).map(|r| r.path.clone()) } else { None };
+        self.rows = self.compose();
+        self.sel = keep.and_then(|p| self.rows.iter().position(|r| r.path == p)).unwrap_or(0);
+        self.anchor = None;
+        self.ensure_visible();
+        true
+    }
+
+    /// The selected row when it is another app's (and nothing else is selected).
+    pub fn selected_peer(&self) -> Option<&Row> {
+        if self.anchor.is_some_and(|a| a != self.sel) {
+            return None;
+        }
+        self.rows.get(self.sel).filter(|r| r.is_peer())
+    }
+
+    /// Look's or Find's facts for the row the preview pane shows.
+    pub fn set_preview(&mut self, preview: Preview) -> bool {
+        match &self.mode {
+            Mode::Details { row } if row.path == preview.path => {
+                self.preview = Some(preview);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Opens the preview pane on the selected row.
+    fn open_preview(&mut self) -> Vec<Effect> {
+        let Some(row) = self.rows.get(self.sel).filter(|r| !r.missing).cloned() else { return vec![] };
+        self.anchor = None;
+        self.preview = None;
+        self.mode = Mode::Details { row: row.clone() };
+        if row.is_peer() {
+            vec![]
+        } else {
+            vec![Effect::WantPreview(row)]
+        }
+    }
+
+    /// Runs a peer row's default action.
+    fn run_peer_default(&mut self, row: Row) -> Vec<Effect> {
+        let Some(p) = row.peer.clone() else { return vec![] };
+        let Some(a) = p.item.default_action() else { return vec![] };
+        vec![Effect::RunItem { row, app: p.app.clone(), action: a.id.clone() }]
+    }
+
     /// Rows the window shows now (drives the window height).
     pub fn visible_rows(&self) -> usize {
         match &self.mode {
             Mode::Actions { items, .. } => self.fit(self.rows_cfg.viewport(items.len())),
-            Mode::Details { .. } => 4,
+            Mode::Details { .. } => self.fit(metrics::PREVIEW_ROWS),
+            Mode::Alias { .. } => 1,
             _ => {
                 let n = self.list_len();
                 self.fit(self.rows_cfg.viewport(n))
@@ -660,7 +887,7 @@ impl Overlay {
         if matches!(self.mode, Mode::Results) && self.rows.is_empty() && !self.fallbacks().is_empty() {
             return 1;
         }
-        if matches!(self.mode, Mode::Actions { .. } | Mode::Details { .. }) || self.rows.first().is_none_or(|r| r.section.is_none()) {
+        if matches!(self.mode, Mode::Actions { .. } | Mode::Details { .. } | Mode::Alias { .. }) || self.rows.first().is_none_or(|r| r.section.is_none()) {
             return 0;
         }
         1 + self.rows.windows(2).filter(|w| w[0].section != w[1].section).count()
@@ -700,7 +927,7 @@ impl Overlay {
     pub fn layout(&self) -> Vec<(f32, Entry)> {
         let (len, scroll, rows) = match &self.mode {
             Mode::Actions { items, scroll, .. } => (items.len(), *scroll, false),
-            Mode::Details { .. } => return Vec::new(),
+            Mode::Details { .. } | Mode::Alias { .. } => return Vec::new(),
             Mode::Results if self.rows.is_empty() => {
                 let n = self.fallbacks().len();
                 if n == 0 {
@@ -762,16 +989,16 @@ impl Overlay {
         match self.anchor {
             Some(a) if a != self.sel => {
                 let (lo, hi) = (a.min(self.sel), a.max(self.sel));
-                self.rows[lo..=hi.min(self.rows.len() - 1)].iter().filter(|r| !r.missing).cloned().collect()
+                self.rows[lo..=hi.min(self.rows.len() - 1)].iter().filter(|r| !r.missing && !r.is_peer()).cloned().collect()
             }
-            _ => self.rows.get(self.sel).filter(|r| !r.missing).cloned().into_iter().collect(),
+            _ => self.rows.get(self.sel).filter(|r| !r.missing && !r.is_peer()).cloned().into_iter().collect(),
         }
     }
 
     /// What dragging row `i` carries: the whole selection when `i` is in it,
     /// else just that row. Only result rows can be dragged.
     pub fn drag_rows(&self, i: usize) -> Vec<Row> {
-        if !matches!(self.mode, Mode::Results) || i >= self.rows.len() || self.rows[i].missing {
+        if !matches!(self.mode, Mode::Results) || i >= self.rows.len() || self.rows[i].missing || self.rows[i].is_peer() {
             return Vec::new();
         }
         if self.is_selected(i) {
@@ -882,6 +1109,10 @@ impl Overlay {
                 self.filter_actions();
                 vec![]
             }
+            Mode::Alias { input, .. } => {
+                input.insert(&text);
+                vec![]
+            }
             _ => vec![],
         }
     }
@@ -965,6 +1196,8 @@ impl Overlay {
         self.shown_seq = self.seq;
         self.empty_open = false;
         self.info = ResultsInfo { matched: rows.len(), ..ResultsInfo::default() };
+        self.peer_rows.clear();
+        self.file_rows = rows.clone();
         self.rows = rows;
         self.nav = true;
         self.anchor = (self.rows.len() > 1).then(|| self.rows.len() - 1);
@@ -977,7 +1210,7 @@ impl Overlay {
                 self.input.insert(line);
                 self.requery()
             }
-            Mode::Rename { input, .. } => {
+            Mode::Rename { input, .. } | Mode::Alias { input, .. } => {
                 input.insert(line);
                 vec![]
             }
@@ -1015,6 +1248,15 @@ impl Overlay {
         }
         self.mode = Mode::Results;
         let first = targets[0].clone();
+        // Another app's row: only its own actions and an alias apply.
+        if first.is_peer() {
+            return match id {
+                ActionId::Item { app, action } => vec![Effect::RunItem { row: first, app: app.clone(), action: action.clone() }],
+                ActionId::Alias => self.start_alias(first, ctx),
+                _ => vec![],
+            };
+        }
+        let targets: Vec<Row> = targets.into_iter().filter(|r| !r.is_peer()).collect();
         match id {
             ActionId::Preview => {
                 if ctx.can_preview(&targets) {
@@ -1049,11 +1291,33 @@ impl Overlay {
                 vec![]
             }
             ActionId::Peer(p) => vec![Effect::Peer { action: p.clone(), title: title.to_string(), targets }],
+            ActionId::Item { .. } => vec![],
+            ActionId::Alias => self.start_alias(first, ctx),
+        }
+    }
+
+    /// Starts typing an alias for `row`, prefilled with its current one.
+    fn start_alias(&mut self, row: Row, ctx: &dyn Context) -> Vec<Effect> {
+        let mut input = TextInput::with(ctx.alias_of(&row.alias_key()).as_deref().unwrap_or(""));
+        input.select_all();
+        self.anchor = None;
+        self.mode = Mode::Alias { row, input };
+        vec![]
+    }
+
+    /// The selected rows to act on (files), or the selected other app's row.
+    fn action_targets(&self) -> Vec<Row> {
+        match self.selected_peer() {
+            Some(p) => vec![p.clone()],
+            None => self.targets(),
         }
     }
 
     /// Enter: preview in Look, or open with the default app when Look can't.
     fn primary(&mut self, ctx: &dyn Context) -> Vec<Effect> {
+        if let Some(p) = self.selected_peer().cloned() {
+            return self.run_peer_default(p);
+        }
         let t = self.targets();
         if t.is_empty() {
             return vec![];
@@ -1076,7 +1340,15 @@ impl Overlay {
             Key::F1 => return vec![Effect::OpenGuide],
             Key::Char('q') if primary => return vec![Effect::Quit],
             Key::Char(',') if primary => return vec![Effect::OpenSettings],
+            // Ctrl+K: the action panel for the selected row; again (or with
+            // nothing to act on) back to the search field.
             Key::Char('k') if primary && !matches!(self.mode, Mode::ConfirmTrash { .. }) => {
+                if matches!(self.mode, Mode::Results) && self.shown_seq == self.seq {
+                    let t = self.action_targets();
+                    if !t.is_empty() {
+                        return vec![Effect::WantActions(t)];
+                    }
+                }
                 self.mode = Mode::Results;
                 self.nav = false;
                 self.input.select_all();
@@ -1121,21 +1393,71 @@ impl Overlay {
                     _ => vec![],
                 };
             }
-            Mode::Details { .. } => {
+            Mode::Details { row } => {
+                let peer = row.is_peer();
                 match ev.key {
-                    Key::Escape | Key::Space | Key::Backspace | Key::Left => self.mode = Mode::Results,
+                    Key::Escape | Key::Space | Key::Backspace | Key::Left => {
+                        self.mode = Mode::Results;
+                        self.preview = None;
+                    }
                     Key::Enter => {
                         self.mode = Mode::Results;
-                        return self.primary(ctx);
+                        self.preview = None;
+                        if peer {
+                            return self.primary(ctx);
+                        }
+                        // Enter in the pane opens the full preview (Look), or the file.
+                        let t = self.targets();
+                        return if ctx.can_preview(&t) { vec![Effect::Preview(t)] } else { vec![Effect::Open(t)] };
+                    }
+                    Key::Up | Key::Down => {
+                        let before = self.sel;
+                        self.move_sel(if ev.key == Key::Down { 1 } else { -1 }, false);
+                        if self.sel != before {
+                            return self.open_preview();
+                        }
+                    }
+                    Key::Tab => {
+                        let t = self.action_targets();
+                        self.mode = Mode::Results;
+                        self.preview = None;
+                        if !t.is_empty() {
+                            return vec![Effect::WantActions(t)];
+                        }
                     }
                     _ => {}
+                }
+                return vec![];
+            }
+            Mode::Alias { row, input } => {
+                match ev.key {
+                    Key::Escape => self.mode = Mode::Results,
+                    Key::Enter => {
+                        // An empty alias removes the row's alias.
+                        let alias = match input.text.trim() {
+                            "" => String::new(),
+                            t => match crate::root::Aliases::normalize(t) {
+                                Ok(a) => a,
+                                Err(e) => {
+                                    self.toast(e, ToastKind::Error);
+                                    return vec![];
+                                }
+                            },
+                        };
+                        let row = row.clone();
+                        self.mode = Mode::Results;
+                        let name = row.peer.as_ref().map(|p| p.item.title.clone()).unwrap_or_else(|| row.name.clone());
+                        return vec![Effect::SetAlias { key: row.alias_key(), alias, name }];
+                    }
+                    Key::Char('v') if primary => return vec![Effect::Paste],
+                    _ => edit(input, ev),
                 }
                 return vec![];
             }
             Mode::Actions { items, sel, scroll, filter, targets, .. } => {
                 let vis = self.rows_cfg.viewport(items.len()).min(room).max(1);
                 match ev.key {
-                    Key::Escape | Key::Tab => self.mode = Mode::Results,
+                    Key::Escape | Key::Tab | Key::Left => self.mode = Mode::Results,
                     Key::Up => {
                         *sel = sel.saturating_sub(1);
                         if *sel < *scroll {
@@ -1248,12 +1570,14 @@ impl Overlay {
                 };
             }
             Key::Enter => return self.primary(ctx),
-            Key::Space if self.nav && !self.rows.is_empty() && !primary => {
-                let t = self.targets();
-                return self.run_action(&ActionId::Preview, "Quick Look", t, ctx);
+            // Space (while moving through the list) or Right (with the caret
+            // at the end of the query): the inline preview pane.
+            Key::Space if self.nav && !self.rows.is_empty() && !primary => return self.open_preview(),
+            Key::Right if !primary && !shift && !self.rows.is_empty() && (self.nav || (self.input.cursor == self.input.text.len() && self.input.selected_text().is_none())) => {
+                return self.open_preview();
             }
             Key::Tab => {
-                let t = self.targets();
+                let t = self.action_targets();
                 if !t.is_empty() {
                     return vec![Effect::WantActions(t)];
                 }
@@ -1295,11 +1619,7 @@ impl Overlay {
             }
             Key::Char(',') if primary => return vec![Effect::OpenSettings],
             Key::Char('v') if primary => return vec![Effect::Paste],
-            Key::Char('i') if primary => {
-                if let Some(r) = self.targets().into_iter().next() {
-                    self.mode = Mode::Details { row: r };
-                }
-            }
+            Key::Char('i') if primary && !self.rows.is_empty() => return self.open_preview(),
             Key::F5 => return self.refresh(),
             _ => {
                 let before = self.input.text.clone();
@@ -1351,6 +1671,7 @@ impl Overlay {
                 self.sel = i;
                 self.nav = true;
                 if double && !extend {
+                    self.anchor = None;
                     return self.primary(ctx);
                 }
                 vec![]
