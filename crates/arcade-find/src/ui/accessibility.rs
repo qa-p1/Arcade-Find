@@ -119,7 +119,24 @@ fn build(overlay: &Overlay, scale: f32, margin: f32) -> TreeUpdate {
                 Mode::Actions { items, .. } => items.len(),
                 _ => overlay.info.matched,
             };
+            let fallbacks = overlay.fallbacks();
             for (y, entry) in overlay.layout() {
+                if let Entry::Fallback(index) = entry {
+                    // A next move when nothing matched: a list option like a result.
+                    let Some(f) = fallbacks.get(index) else { continue };
+                    let id = NodeId(FIRST_ROW + index as u64);
+                    let mut row = Node::new(Role::ListBoxOption);
+                    row.set_label(f.title(&overlay.input.text));
+                    row.set_description(f.detail());
+                    let selected = overlay.selected_fallback() == Some(index);
+                    row.set_selected(selected);
+                    row.set_bounds(bounds(0.0, metrics::LIST_TOP + y, metrics::WIDTH, metrics::ROW));
+                    row.add_action(Action::Focus);
+                    row.add_action(Action::Click);
+                    nodes.push((id, row));
+                    entries.push(id);
+                    continue;
+                }
                 let Entry::Row(index) = entry else { continue };
                 let id = NodeId(FIRST_ROW + index as u64);
                 let mut row = Node::new(Role::ListBoxOption);

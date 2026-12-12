@@ -11,6 +11,7 @@ pub mod icons;
 pub mod input;
 pub mod keys;
 pub mod model;
+pub mod motion;
 pub mod render;
 pub mod text;
 #[cfg(target_os = "linux")]

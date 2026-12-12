@@ -212,6 +212,11 @@ impl Selection {
     }
 }
 
+/// Text (a query that matched nothing) as one `text/plain` value.
+pub fn text_content(text: &str) -> Content {
+    Content { kind: "text/plain".into(), text: Some(text.to_string()), ..Default::default() }
+}
+
 /// Encodes selected results. Paths travel by reference; nothing is read.
 pub fn selection<'a>(items: impl IntoIterator<Item = Item<'a>>) -> Selection {
     let mut files: Vec<(String, &'static str, Option<u64>)> = Vec::new();

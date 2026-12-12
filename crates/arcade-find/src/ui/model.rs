@@ -45,6 +45,92 @@ pub struct ResultsInfo {
     /// Content search still running.
     pub streaming: bool,
     pub note: Option<String>,
+    /// Next moves from outside Find when nothing matched (another app, the
+    /// web), worked out by the service; content search is the model's own.
+    pub fallbacks: Vec<Fallback>,
+}
+
+/// A next move offered instead of a dead end when nothing matches.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fallback {
+    /// Search inside files for the query (content search).
+    Contents,
+    /// Hand the query to the app that owns the verb (Arcade Box's tools).
+    Peer { action: PeerAction, app_name: String },
+    /// Search the web for the query in the browser. Only ever run when picked.
+    Web,
+}
+
+impl Fallback {
+    /// The row's label for `query`.
+    pub fn title(&self, query: &str) -> String {
+        let q = fallback_text(query);
+        match self {
+            Fallback::Contents => format!("Search inside files for \u{201c}{q}\u{201d}"),
+            Fallback::Peer { app_name, .. } => {
+                let short = app_name.strip_prefix("Arcade ").unwrap_or(app_name);
+                format!("Run a {short} tool on \u{201c}{q}\u{201d}")
+            }
+            Fallback::Web => format!("Search the web for \u{201c}{q}\u{201d}"),
+        }
+    }
+
+    /// The row's second line.
+    pub fn detail(&self) -> String {
+        match self {
+            Fallback::Contents => "Arcade Find · content search".into(),
+            Fallback::Peer { app_name, .. } => format!("Opens {app_name} with this text"),
+            Fallback::Web => "Opens DuckDuckGo in your browser".into(),
+        }
+    }
+}
+
+/// The text a fallback works on: the query without content search's `/`.
+pub fn fallback_text(query: &str) -> &str {
+    let q = query.trim();
+    q.strip_prefix('/').map(str::trim_start).unwrap_or(q)
+}
+
+/// Whether `q` may be offered as a web search: not when it looks like a path,
+/// a Find filter, an address, a token, a key or a password.
+pub fn web_safe(q: &str) -> bool {
+    let q = q.trim();
+    if q.is_empty() || q.chars().count() > 200 {
+        return false;
+    }
+    // Paths, filters (ext:pdf) and addresses.
+    if q.contains(['/', '\\', ':', '@']) || q.starts_with(['~', '.', '$', '%']) {
+        return false;
+    }
+    // Long numbers, spaced or not: cards, accounts, phone numbers.
+    if q.chars().filter(|c| c.is_ascii_digit()).count() >= 12 {
+        return false;
+    }
+    for word in q.split_whitespace() {
+        let n = word.chars().count();
+        let lower = word.chars().any(|c| c.is_lowercase());
+        let upper = word.chars().any(|c| c.is_uppercase());
+        let digit = word.chars().any(|c| c.is_ascii_digit());
+        let symbol = word.chars().any(|c| !c.is_alphanumeric());
+        let lw = word.to_ascii_lowercase();
+        // Well-known secret prefixes (GitHub, GitLab, OpenAI, Slack, AWS, Google, JWT).
+        if ["ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "sk-", "sk_", "pk_", "xox", "akia", "aiza", "eyj"].iter().any(|p| lw.starts_with(p)) && n >= 12 {
+            return false;
+        }
+        // Long letter-and-digit runs: keys, hashes, ids.
+        if n >= 16 && digit && (lower || upper) {
+            return false;
+        }
+        // Long numbers: cards, accounts, phone numbers.
+        if word.chars().filter(|c| c.is_ascii_digit()).count() >= 9 {
+            return false;
+        }
+        // A password-shaped word: three of lower, upper, digit, symbol.
+        if n >= 8 && [lower, upper, digit, symbol].iter().filter(|b| **b).count() >= 3 {
+            return false;
+        }
+    }
+    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,11 +341,16 @@ pub struct IndexState {
     pub error: Option<String>,
 }
 
-/// One line of the visible list: a section label or a row.
+/// The section label above the fallback rows.
+pub const NO_MATCHES: &str = "No matching files";
+
+/// One line of the visible list: a section label, a row, or (when nothing
+/// matched) a fallback row by its index in [`Overlay::fallbacks`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
     Section(&'static str),
     Row(usize),
+    Fallback(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -302,6 +393,14 @@ pub enum Effect {
     Quit,
     /// Fill the action list for these rows ([`Overlay::set_actions`]).
     WantActions(Vec<Row>),
+    /// Hand text to another app's action (a fallback row).
+    PeerText {
+        action: PeerAction,
+        title: String,
+        text: String,
+    },
+    /// Open a web search for the text (a fallback row the user picked).
+    WebSearch(String),
 }
 
 /// Asks the controller things the model can't know.
@@ -372,6 +471,8 @@ pub struct Overlay {
     /// A delayed full-name tooltip for the result under the pointer.
     pub hovered_row: Option<(usize, Instant)>,
     hover_ready: bool,
+    /// The fallback row the user moved to; `None` is the default one.
+    pub fallback_sel: Option<usize>,
 }
 
 impl Default for Overlay {
@@ -400,6 +501,7 @@ impl Default for Overlay {
             want_select: None,
             hovered_row: None,
             hover_ready: false,
+            fallback_sel: None,
         }
     }
 }
@@ -417,6 +519,7 @@ impl Overlay {
         self.toast = None;
         self.preedit.clear();
         self.want_select = reveal;
+        self.fallback_sel = None;
         self.rows.clear();
         self.info = ResultsInfo::default();
         self.empty_open = self.recent_on_open;
@@ -453,6 +556,7 @@ impl Overlay {
     /// The query changed: search again (or collapse to the bar).
     fn requery(&mut self) -> Vec<Effect> {
         self.hover(None);
+        self.fallback_sel = None;
         self.nav = false;
         self.anchor = None;
         self.sel = 0;
@@ -481,6 +585,9 @@ impl Overlay {
         self.hover(None);
         // Keep the selection on the same item when results refresh in place.
         let keep = if self.shown_seq == seq || self.nav { self.rows.get(self.sel).map(|r| r.path.clone()) } else { None };
+        if self.shown_seq != seq {
+            self.fallback_sel = None;
+        }
         self.shown_seq = seq;
         self.rows = rows;
         self.info = info;
@@ -533,7 +640,7 @@ impl Overlay {
     /// Rows in the list, including the "no matches" line.
     pub fn list_len(&self) -> usize {
         if self.rows.is_empty() && self.shows_list() {
-            1
+            self.fallbacks().len().max(1)
         } else {
             self.rows.len()
         }
@@ -550,6 +657,9 @@ impl Overlay {
     /// Section labels the list reserves room for: one per section among the
     /// rows (the empty state's "Pinned" and "Recent").
     pub fn sections(&self) -> usize {
+        if matches!(self.mode, Mode::Results) && self.rows.is_empty() && !self.fallbacks().is_empty() {
+            return 1;
+        }
         if matches!(self.mode, Mode::Actions { .. } | Mode::Details { .. }) || self.rows.first().is_none_or(|r| r.section.is_none()) {
             return 0;
         }
@@ -591,6 +701,15 @@ impl Overlay {
         let (len, scroll, rows) = match &self.mode {
             Mode::Actions { items, scroll, .. } => (items.len(), *scroll, false),
             Mode::Details { .. } => return Vec::new(),
+            Mode::Results if self.rows.is_empty() => {
+                let n = self.fallbacks().len();
+                if n == 0 {
+                    return Vec::new();
+                }
+                let mut out = vec![(0.0, Entry::Section(NO_MATCHES))];
+                out.extend((0..n.min(self.visible_rows())).map(|i| (metrics::SECTION + i as f32 * metrics::ROW, Entry::Fallback(i))));
+                return out;
+            }
             // Results, and the row-level modes drawn over them (rename, trash).
             _ => (self.rows.len(), self.scroll, true),
         };
@@ -619,7 +738,7 @@ impl Overlay {
         }
         let y = (y - metrics::LIST_TOP as f64) as f32;
         self.layout().into_iter().find_map(|(top, e)| match e {
-            Entry::Row(i) if y >= top && y < top + metrics::ROW => Some(i),
+            Entry::Row(i) | Entry::Fallback(i) if y >= top && y < top + metrics::ROW => Some(i),
             _ => None,
         })
     }
@@ -781,6 +900,61 @@ impl Overlay {
             && self.info.note.is_none()
             && self.index == IndexState::default()
             && find_core::query::Query::parse_with(&format!("/{text}"), 0, &|_| 0).content.is_some()
+    }
+
+    /// Nothing matched a settled query: the list offers next moves instead.
+    fn no_matches(&self) -> bool {
+        matches!(self.mode, Mode::Results)
+            && self.rows.is_empty()
+            && self.shown_seq == self.seq
+            && !fallback_text(&self.input.text).is_empty()
+            && !self.info.empty_state
+            && !self.info.streaming
+            && self.info.note.is_none()
+            && self.index == IndexState::default()
+    }
+
+    /// The fallback rows shown when nothing matches, in order: search inside
+    /// files, then the service's (another app, the web).
+    pub fn fallbacks(&self) -> Vec<Fallback> {
+        if !self.no_matches() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        if self.offers_content_search() {
+            out.push(Fallback::Contents);
+        }
+        out.extend(self.info.fallbacks.iter().cloned());
+        out
+    }
+
+    /// The highlighted fallback row: the one the user moved to, else the
+    /// first that isn't a web search (that one is never picked for them).
+    pub fn selected_fallback(&self) -> Option<usize> {
+        let list = self.fallbacks();
+        match self.fallback_sel {
+            Some(i) if i < list.len() => Some(i),
+            _ => list.iter().position(|f| *f != Fallback::Web),
+        }
+    }
+
+    /// Runs fallback row `i`.
+    fn run_fallback(&mut self, i: usize) -> Vec<Effect> {
+        let list = self.fallbacks();
+        let Some(f) = list.get(i).cloned() else { return vec![] };
+        let text = fallback_text(&self.input.text).to_string();
+        match f {
+            Fallback::Contents => {
+                let text = format!("/{}", self.input.text.trim());
+                self.input.set(&text);
+                self.requery()
+            }
+            Fallback::Peer { ref action, .. } => {
+                let title = f.title(&text);
+                vec![Effect::PeerText { action: action.clone(), title, text }]
+            }
+            Fallback::Web => vec![Effect::WebSearch(text)],
+        }
     }
 
     /// Restore copied file references as selected results without interpreting
@@ -1023,6 +1197,15 @@ impl Overlay {
                 }
                 return vec![];
             }
+            Key::Down | Key::Up if self.rows.is_empty() && !self.fallbacks().is_empty() => {
+                let n = self.fallbacks().len();
+                self.fallback_sel = Some(match (self.selected_fallback(), ev.key) {
+                    (None, _) => 0,
+                    (Some(i), Key::Down) => (i + 1).min(n - 1),
+                    (Some(i), _) => i.saturating_sub(1),
+                });
+                return vec![];
+            }
             Key::Down => self.move_sel(1, shift),
             Key::Up => self.move_sel(-1, shift),
             Key::Char('n') if ev.mods.ctrl && !shift => self.move_sel(1, false),
@@ -1056,10 +1239,13 @@ impl Overlay {
                     return vec![Effect::Open(t)];
                 }
             }
-            Key::Enter if self.offers_content_search() => {
-                let text = format!("/{}", self.input.text.trim());
-                self.input.set(&text);
-                return self.requery();
+            // Nothing matched: Enter runs the highlighted fallback (search
+            // inside files first, as before).
+            Key::Enter if !self.fallbacks().is_empty() => {
+                return match self.selected_fallback() {
+                    Some(i) => self.run_fallback(i),
+                    None => vec![],
+                };
             }
             Key::Enter => return self.primary(ctx),
             Key::Space if self.nav && !self.rows.is_empty() && !primary => {
@@ -1133,6 +1319,7 @@ impl Overlay {
     /// A click on list row `i` (double-click runs the primary action).
     /// A click on row `i`; `extend` (Shift) extends the selection to it.
     pub fn click(&mut self, i: usize, double: bool, extend: bool, ctx: &dyn Context) -> Vec<Effect> {
+        let fallbacks = if self.rows.is_empty() { self.fallbacks().len() } else { 0 };
         match &mut self.mode {
             Mode::Actions { items, sel, targets, .. } => {
                 if i < items.len() {
@@ -1145,6 +1332,13 @@ impl Overlay {
                     }
                     let t = targets.clone();
                     return self.run_action(&item.id, &item.title, t, ctx);
+                }
+                vec![]
+            }
+            Mode::Results if i < fallbacks => {
+                self.fallback_sel = Some(i);
+                if double {
+                    return self.run_fallback(i);
                 }
                 vec![]
             }
@@ -1325,6 +1519,124 @@ mod tests {
         o.key(&KeyEvent::new(Key::Delete).with(Mods { ctrl: true, ..Mods::default() }), &Ctx(true));
         assert!(matches!(o.mode, Mode::ConfirmTrash { .. }));
         assert_eq!(o.layout().len(), 3, "and while confirming the trash");
+    }
+
+    fn box_fallback() -> Fallback {
+        Fallback::Peer {
+            action: PeerAction {
+                app: "arcade.box".into(),
+                action: "box.open".into(),
+                version: 1,
+                preset: None,
+                options: serde_json::json!({}),
+                interactive: true,
+            },
+            app_name: "Arcade Box".into(),
+        }
+    }
+
+    #[test]
+    fn no_matches_lists_next_moves_instead_of_a_dead_end() {
+        let mut o = Overlay::default();
+        o.show(None, None);
+        typed(&mut o, "todo", &Ctx(false));
+        let info = ResultsInfo { fallbacks: vec![box_fallback(), Fallback::Web], ..Default::default() };
+        assert!(o.set_results(o.seq, vec![], info));
+        assert_eq!(o.fallbacks(), vec![Fallback::Contents, box_fallback(), Fallback::Web]);
+        assert_eq!(o.list_len(), 3);
+        assert_eq!(o.sections(), 1);
+        let layout = o.layout();
+        assert_eq!(layout[0], (0.0, Entry::Section(NO_MATCHES)));
+        assert_eq!(layout[1], (metrics::SECTION, Entry::Fallback(0)));
+        assert_eq!(layout.len(), 4);
+        assert_eq!(o.height(), metrics::BAR + 2.0 * metrics::LIST_PAD + metrics::SECTION + 3.0 * metrics::ROW + metrics::FOOTER);
+        // The first is selected; arrows move; the web row is reached only by choosing it.
+        assert_eq!(o.selected_fallback(), Some(0));
+        o.key(&KeyEvent::new(Key::Down), &Ctx(false));
+        assert_eq!(o.selected_fallback(), Some(1));
+        let e = o.key(&KeyEvent::new(Key::Enter), &Ctx(false));
+        assert!(
+            matches!(&e[..], [Effect::PeerText { action, text, title }] if action.action == "box.open" && text == "todo" && title == "Run a Box tool on \u{201c}todo\u{201d}"),
+            "{e:?}"
+        );
+        o.key(&KeyEvent::new(Key::Down), &Ctx(false));
+        o.key(&KeyEvent::new(Key::Down), &Ctx(false));
+        assert_eq!(o.selected_fallback(), Some(2), "stops at the last row");
+        let e = o.key(&KeyEvent::new(Key::Enter), &Ctx(false));
+        assert_eq!(e, vec![Effect::WebSearch("todo".into())]);
+        o.key(&KeyEvent::new(Key::Up), &Ctx(false));
+        o.key(&KeyEvent::new(Key::Up), &Ctx(false));
+        o.key(&KeyEvent::new(Key::Up), &Ctx(false));
+        assert_eq!(o.selected_fallback(), Some(0));
+        // Typing again starts from the default row.
+        typed(&mut o, "x", &Ctx(false));
+        assert_eq!(o.fallback_sel, None);
+        assert!(o.fallbacks().is_empty(), "nothing offered until the new query settles");
+    }
+
+    #[test]
+    fn a_web_search_alone_is_never_picked_for_the_user() {
+        let mut o = Overlay::default();
+        o.content_search = false;
+        o.show(None, None);
+        typed(&mut o, "rust book", &Ctx(false));
+        assert!(o.set_results(o.seq, vec![], ResultsInfo { fallbacks: vec![Fallback::Web], ..Default::default() }));
+        assert_eq!(o.fallbacks(), vec![Fallback::Web]);
+        assert_eq!(o.selected_fallback(), None);
+        assert!(o.key(&KeyEvent::new(Key::Enter), &Ctx(false)).is_empty(), "Enter doesn't send the query out");
+        o.key(&KeyEvent::new(Key::Down), &Ctx(false));
+        assert_eq!(o.key(&KeyEvent::new(Key::Enter), &Ctx(false)), vec![Effect::WebSearch("rust book".into())]);
+    }
+
+    #[test]
+    fn fallback_rows_answer_clicks_and_hide_while_busy() {
+        let mut o = Overlay::default();
+        o.show(None, None);
+        typed(&mut o, "todo", &Ctx(false));
+        // Not while the results are still coming.
+        assert!(o.set_results(o.seq, vec![], ResultsInfo { streaming: true, fallbacks: vec![Fallback::Web], ..Default::default() }));
+        assert!(o.fallbacks().is_empty());
+        assert!(o.set_results(o.seq, vec![], ResultsInfo { fallbacks: vec![box_fallback()], ..Default::default() }));
+        let y = (metrics::LIST_TOP + metrics::SECTION + metrics::ROW + 4.0) as f64;
+        assert_eq!(o.row_at(y), Some(1));
+        assert!(o.click(1, false, false, &Ctx(false)).is_empty(), "a single click selects");
+        assert_eq!(o.selected_fallback(), Some(1));
+        assert!(matches!(&o.click(1, true, false, &Ctx(false))[..], [Effect::PeerText { .. }]));
+        assert!(o.drag_rows(1).is_empty(), "fallback rows can't be dragged");
+        // A content search that found nothing keeps the query without its slash.
+        o.input.set("/todo");
+        assert!(o.set_results(o.seq, vec![], ResultsInfo { content: true, fallbacks: vec![box_fallback()], ..Default::default() }));
+        assert_eq!(o.fallbacks(), vec![box_fallback()]);
+        assert!(matches!(&o.key(&KeyEvent::new(Key::Enter), &Ctx(false))[..], [Effect::PeerText { text, .. }] if text == "todo"));
+    }
+
+    #[test]
+    fn web_search_is_hidden_for_paths_tokens_and_passwords() {
+        for ok in ["rust book", "invoice march", "what is a tarball", "résumé template", "C++ tutorial"] {
+            assert!(web_safe(ok), "{ok}");
+        }
+        for private in [
+            "~/Documents",
+            "/etc/passwd",
+            "C:\\Users\\me",
+            "ext:pdf report",
+            "me@example.com",
+            "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+            "sk-proj-abcdefgh12345678",
+            "AKIAIOSFODNN7EXAMPLE",
+            "eyJhbGciOiJIUzI1NiJ9.e30",
+            "3f786850e387550fdab836ed7e6dc881de23001b",
+            "Tr0ub4dor&3",
+            "hunter2Hunter",
+            "4111 1111 1111 1111 x",
+            "4111111111111111",
+            ".env",
+            "",
+        ] {
+            assert!(!web_safe(private), "{private}");
+        }
+        assert_eq!(fallback_text("  /todo list "), "todo list");
+        assert_eq!(Fallback::Contents.title("/x"), "Search inside files for \u{201c}x\u{201d}");
     }
 
     #[test]
