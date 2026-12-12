@@ -5,6 +5,27 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
+### Added
+- **No dead ends.** When nothing matches, the list offers the next moves instead of "No matches": **Search inside
+  files for “…”** (selected first, so Enter works as before), **Run a Box tool on “…”** when Arcade Box is installed
+  (it opens Box with your text, through Arcade Link), and **Search the web for “…”**, which opens DuckDuckGo in your
+  browser only when you pick it. The web row is never selected for you and isn't offered for queries that look like
+  a path, a filter, an email address, a key or token, a long number or a password. Up and Down choose; a click
+  selects and a double-click runs, as with results. Screen readers hear each one as a list option.
+- **Open motion.** The search's content fades in and settles from 97 % to full size over 160 ms (Arcade's shared
+  ease-out curve) when it opens. The window appears and takes your typing at once; the motion is drawn on top of
+  normal frames. Closing stays instant, and moving the selection or typing is never animated. It follows the
+  desktop's reduced-motion setting (Windows "Animation effects", macOS "Reduce motion", GNOME "Animations") and
+  `ARCADE_REDUCED_MOTION=1`, and on Hyprland it is left to the compositor unless Hyprland's animations are off, so
+  the panel never animates twice.
+- `--status` reports `firstFrameMs`, the time from the last show request to its first frame on screen, and the
+  fallback rows on show.
+
+### Changed
+- Result rows show their folder at body size (13 px, was 12 px) so the second line reads at arm's length.
+
 ## [1.1.2] - 2026-12-11
 
 ### Fixed

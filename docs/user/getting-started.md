@@ -40,6 +40,14 @@ Find indexes your home folder by default. Its first crawl can take a little time
 
 Install ripgrep with your package manager, then start a query with **/**, for example **/TODO ext:rs**. Find only reads file contents for this kind of query; ordinary name searches use the local index.
 
+## When nothing matches
+
+Find never stops at "No matches". The list offers the next moves instead; use **↑**/**↓** to choose and **Enter** to run:
+
+- **Search inside files for “…”** (when content search is on): the same as starting the query with **/**. It is selected first, so **Enter** works as before.
+- **Run a Box tool on “…”** (when Arcade Box is installed): opens Box with your text, ready for any of its tools.
+- **Search the web for “…”**: opens DuckDuckGo in your browser. It is only run when you pick it, and it isn't offered for queries that look like a path, a filter, an email address, a key, a long number or a password.
+
 ## Set up the shortcut
 
 Find uses **Ctrl+Alt+F** by default. Change it in **Settings → Shortcuts** if another app owns it. The recorder checks Arcade's registry and the running Hyprland bindings, and asks before using a conflicting chord. On Linux Wayland desktops where Find cannot register a shortcut, bind **arcade-find --toggle** in the desktop keyboard settings.

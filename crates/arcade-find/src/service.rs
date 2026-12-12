@@ -21,7 +21,7 @@ use find_core::{matcher, Engine, Hit, Phase, Query, SearchOptions, Settings};
 
 use crate::instance::Command;
 use crate::link::{self, Item, PeerOffer, Selection};
-use crate::ui::model::{ActionId, ActionItem, AppGlyph, Context, Effect, Glyph, IndexState, Overlay, PeerAction, ResultsInfo, Row, ToastKind};
+use crate::ui::model::{ActionId, ActionItem, AppGlyph, Context, Effect, Fallback, Glyph, IndexState, Overlay, PeerAction, ResultsInfo, Row, ToastKind};
 
 /// Results the overlay keeps per query (it scrolls beyond the visible rows).
 pub const RESULT_LIMIT: usize = 200;
@@ -241,6 +241,9 @@ pub struct Service {
     shortcut: Mutex<Value>,
     /// What the overlay shows (for `--status` and end-to-end tests).
     ui_state: Mutex<Value>,
+    /// The last show's time from the request to its first frame on screen, in
+    /// microseconds (0 before the first show), for `--status`.
+    first_frame_us: AtomicU64,
     /// The overlay's previous query, so each keystroke narrows its results.
     narrow: Mutex<find_core::search::Narrowing>,
 }
@@ -282,6 +285,7 @@ impl Service {
             tray_state: Mutex::new(arcade_link::trayhost::TrayState::None),
             shortcut: Mutex::new(json!({ "mode": "off" })),
             ui_state: Mutex::new(json!({ "visible": false })),
+            first_frame_us: AtomicU64::new(0),
             narrow: Mutex::new(Default::default()),
             paths,
         });
@@ -380,8 +384,22 @@ impl Service {
         let v = json!({ "visible": o.visible, "mode": mode, "query": o.input.text, "rows": o.rows.len(),
                         "selected": o.sel, "selectedPath": selected_path, "selectedCount": o.targets().len(),
                         "toast": o.toast.as_ref().map(|toast| &toast.text), "actions": actions,
-                        "tooltip": o.tooltip_row().map(|row| &row.name), "height": o.height() });
+                        "tooltip": o.tooltip_row().map(|row| &row.name), "height": o.height(),
+                        "fallbacks": o.fallbacks().iter().map(|f| f.title(&o.input.text)).collect::<Vec<_>>(),
+                        "firstFrameMs": self.first_frame_ms() });
         *self.ui_state.lock().unwrap_or_else(|e| e.into_inner()) = v;
+    }
+
+    /// A show reached the screen `elapsed` after it was asked for.
+    pub fn note_first_frame(&self, elapsed: Duration) {
+        self.first_frame_us.store(elapsed.as_micros().min(u64::MAX as u128) as u64, Ordering::Relaxed);
+        crate::debug!("first frame {:.1} ms after the show request", elapsed.as_secs_f64() * 1000.0);
+    }
+
+    /// The last show's request-to-first-frame time in milliseconds (one decimal), if any.
+    pub fn first_frame_ms(&self) -> Option<f64> {
+        let us = self.first_frame_us.load(Ordering::Relaxed);
+        (us > 0).then(|| (us as f64 / 100.0).round() / 10.0)
     }
 
     pub fn shortcut_state(&self) -> Value {
@@ -468,9 +486,10 @@ impl Service {
             return;
         }
         let pins = self.pins.lock().map(|p| p.clone()).unwrap_or_default();
-        let rows = hits.iter().map(|h| row_from_hit(h, &q, &pins)).collect();
+        let rows: Vec<Row> = hits.iter().map(|h| row_from_hit(h, &q, &pins)).collect();
         let note = note.or_else(|| (self.engine.phase() == Phase::Crawling).then(|| "Still indexing: more results will appear".to_string()));
-        let info = ResultsInfo { matched: r.matched, elapsed_ms: r.elapsed.as_secs_f32() * 1000.0, note, ..Default::default() };
+        let fallbacks = if rows.is_empty() { self.text_fallbacks(&req.text) } else { Vec::new() };
+        let info = ResultsInfo { matched: r.matched, elapsed_ms: r.elapsed.as_secs_f32() * 1000.0, note, fallbacks, ..Default::default() };
         self.send(UiMsg::Results { seq: req.seq, rows, info });
     }
 
@@ -541,6 +560,13 @@ impl Service {
             ContentEnd::Failed(e) => Some(format!("ripgrep failed: {e}")),
             ContentEnd::Done => note,
         };
+        if rows.is_empty() {
+            // Nothing inside files either: offer what's left (a Box tool, the web).
+            let fallbacks = self.text_fallbacks(&req.text);
+            let info = ResultsInfo { elapsed_ms: ms(started), content: true, note, fallbacks, ..Default::default() };
+            self.send(UiMsg::Results { seq: req.seq, rows: vec![], info });
+            return;
+        }
         send(&rows, false, note);
     }
 
@@ -578,6 +604,49 @@ impl Service {
         let sel = selection_of(rows);
         let rules = self.offer_rules.read().unwrap_or_else(|e| e.into_inner());
         reg.with(|r| link::peer_offers(r, &rules.0, &rules.1, &self.disabled_peers(), &sel))
+    }
+
+    /// The next moves for a query that matched nothing, besides searching
+    /// inside files: Arcade Box's tools on the text when Box is installed and
+    /// takes text, then a web search unless the text looks private.
+    pub fn text_fallbacks(&self, query: &str) -> Vec<Fallback> {
+        let text = crate::ui::model::fallback_text(query);
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        if let Some((action, app_name)) = self.text_action(link::BOX, "box.open", text) {
+            out.push(Fallback::Peer { action, app_name });
+        }
+        if crate::ui::model::web_safe(text) {
+            out.push(Fallback::Web);
+        }
+        out
+    }
+
+    /// `app`'s `action` for this text, when Link is on, the app is installed
+    /// and enabled, and the action takes text (from the cached registry).
+    fn text_action(&self, app: &str, action: &str, text: &str) -> Option<(PeerAction, String)> {
+        if !self.link_on() || self.disabled_peers().iter().any(|d| d == app || d == "*") {
+            return None;
+        }
+        let reg = self.registry.get()?;
+        let sel = Selection { inputs: vec![link::text_content(text)], ..Default::default() };
+        reg.with(|r| {
+            let m = r.get(app)?;
+            let a = m.usable_actions().find(|a| a.id == action)?;
+            (link::offer(m, a, &sel) == Some(link::Offer::Ready)).then(|| {
+                let pa = PeerAction {
+                    app: m.id.clone(),
+                    action: a.id.clone(),
+                    version: a.version,
+                    preset: a.preset.clone(),
+                    options: json!({}),
+                    interactive: a.interactive || a.has_effect("opens-ui"),
+                };
+                (pa, m.name.clone())
+            })
+        })
     }
 
     /// The action list for `rows` (Tab).
@@ -808,8 +877,55 @@ impl Service {
                 let items = self.actions_for(&rows);
                 o.set_actions(rows, items);
             }
+            Effect::PeerText { action, title, text } => {
+                *self.last_query.lock().unwrap_or_else(|e| e.into_inner()) = o.input.text.clone();
+                if action.interactive {
+                    out.hide = true;
+                }
+                self.worker("find-peer", move |s| s.run_peer_text(action, title, text));
+            }
+            Effect::WebSearch(text) => {
+                out.hide = true;
+                self.worker("find-web", move |s| {
+                    if open::that_detached(web_search_url(&text)).is_err() {
+                        s.toast("Couldn't open your browser. Check your default browser, then try again.", ToastKind::Error);
+                    }
+                });
+            }
         }
         out
+    }
+
+    /// Hands text to a peer's action (a fallback row). On failure Find comes
+    /// back with the query and the standard message.
+    fn run_peer_text(self: &Arc<Self>, pa: PeerAction, title: String, text: String) {
+        let Some(m) = self.registry.get().and_then(|r| r.with(|r| r.get(&pa.app).cloned())) else {
+            let name = link::apps::name(&self.locations, &pa.app);
+            return self.peer_failed(&pa, format!("{name} isn't installed."), &[]);
+        };
+        let Some(mut action) = m.action(&pa.action).cloned() else {
+            return self.peer_failed(&pa, format!("{} can't do this right now.", m.name), &[]);
+        };
+        action.version = pa.version;
+        if self.peer_busy.swap(true, Ordering::SeqCst) {
+            self.toast("Another action is still running", ToastKind::Info);
+            return;
+        }
+        let req = link::request(&action, vec![link::text_content(&text)], pa.options.clone());
+        let ui = self.clone();
+        let name = m.name.clone();
+        let mut launching = move || ui.toast(format!("Starting {name}…"), ToastKind::Info);
+        let result = link::invoke(&self.locations, &m, &req, None, Some(&mut launching));
+        self.peer_busy.store(false, Ordering::SeqCst);
+        match result {
+            Ok(r) => {
+                if !pa.interactive {
+                    self.toast(r.message.unwrap_or_else(|| format!("{title}: done")), ToastKind::Info);
+                }
+                self.note_activity(format!("{title} with {}", m.name));
+            }
+            Err(e) => self.peer_failed(&pa, e.user_message(&m.name), &[]),
+        }
     }
 
     /// Look's preview (Enter / Space). On failure Find comes back with the
@@ -1136,6 +1252,19 @@ pub fn restart_successor() -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Couldn't restart: {e}"))
+}
+
+/// A DuckDuckGo search for `text` (percent-encoded; spaces as `+`).
+pub fn web_search_url(text: &str) -> String {
+    let mut q = String::with_capacity(text.len() * 3);
+    for b in text.trim().bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => q.push(b as char),
+            b' ' => q.push('+'),
+            _ => q.push_str(&format!("%{b:02X}")),
+        }
+    }
+    format!("https://duckduckgo.com/?q={q}")
 }
 
 fn ms(t: Instant) -> f32 {

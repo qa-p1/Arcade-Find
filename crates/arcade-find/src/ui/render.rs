@@ -6,7 +6,7 @@ use arcade_link::design::{icon as kit_icon, radius, size, text as kit, PathOp, T
 use resvg::tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
 
 use super::icons::Icons;
-use super::model::{metrics as m, ActionItem, Entry, Mode, Overlay, Row, ToastKind};
+use super::model::{metrics as m, ActionItem, AppGlyph, Entry, Fallback, Glyph, Mode, Overlay, Row, ToastKind};
 use super::text::{Style, Text};
 use crate::theme::{Palette, Rgba};
 
@@ -133,8 +133,24 @@ pub fn hints(o: &Overlay, previews: bool) -> Vec<(&'static [&'static str], &'sta
         Mode::Rename { .. } => vec![(&["Enter"], "Rename"), (&["Esc"], "Cancel")],
         Mode::ConfirmTrash { .. } => vec![(&["Enter"], "Move to Trash"), (&["Esc"], "Keep")],
         Mode::Details { .. } => vec![(&["Enter"], primary), (&["Esc"], "Back")],
-        Mode::Results if o.rows.is_empty() && o.offers_content_search() => vec![(&["Enter"], "Search inside files"), (&["Esc"], escape)],
-        Mode::Results if o.rows.is_empty() => vec![(&["Esc"], escape)],
+        Mode::Results if o.rows.is_empty() => {
+            let list = o.fallbacks();
+            let enter = match o.selected_fallback().and_then(|i| list.get(i)) {
+                Some(Fallback::Contents) => Some("Search inside files"),
+                Some(Fallback::Peer { .. }) => Some("Run"),
+                Some(Fallback::Web) => Some("Search the web"),
+                None => None,
+            };
+            let mut hints: Vec<(&'static [&'static str], &'static str)> = Vec::new();
+            if let Some(label) = enter {
+                hints.push((&["Enter"], label));
+            }
+            if list.len() > 1 {
+                hints.push((&["↑", "↓"], "Choose"));
+            }
+            hints.push((&["Esc"], escape));
+            hints
+        }
         Mode::Results => vec![(&["Enter"], primary), (&["Ctrl", "Enter"], "Show in folder"), (&["Tab"], "Actions"), (&["Esc"], escape)],
     }
 }
@@ -398,9 +414,60 @@ impl Renderer {
         }
     }
 
+    /// Nothing matched: a "No matching files" label over the next moves
+    /// (search inside files, a Box tool, the web), never a dead end.
+    fn fallbacks(&mut self, pm: &mut Pixmap, o: &Overlay, list: &[Fallback], top: f32, p: &Palette, s: f32) {
+        let w = m::WIDTH * s;
+        let rh = m::ROW * s;
+        let full = (0, 0, pm.width() as i32, pm.height() as i32);
+        let query = o.input.text.as_str();
+        let selected = o.selected_fallback();
+        for (y, entry) in o.layout() {
+            let y = top + y * s;
+            let i = match entry {
+                Entry::Section(label) => {
+                    self.section(pm, label, y, p, s);
+                    continue;
+                }
+                Entry::Fallback(i) => i,
+                Entry::Row(_) => continue,
+            };
+            let Some(f) = list.get(i) else { continue };
+            if selected == Some(i) {
+                self.selection(pm, y, p.selection, true, p, s);
+            }
+            let gs = size::ICON * s;
+            let gx = 24.0 * s;
+            match f {
+                Fallback::Peer { action, .. } => {
+                    if let Some(img) = self.icons.glyph(Glyph::App(AppGlyph::of(&action.app)), gs.round() as u32, p.muted) {
+                        let img = img.clone();
+                        blit(pm, &img, gx, y + (rh - gs) / 2.0);
+                    }
+                }
+                Fallback::Contents => icon(pm, "document", gx + gs / 2.0, y + rh / 2.0, gs, p.muted, s),
+                Fallback::Web => icon(pm, "globe", gx + gs / 2.0, y + rh / 2.0, gs, p.muted, s),
+            }
+            let tx = 58.0 * s;
+            let max = w - tx - 24.0 * s;
+            let title = if *f == Fallback::Web { format!("{} ↗", f.title(query)) } else { f.title(query) };
+            let st = style(kit::HEADING, 500, p.text, s);
+            let t = self.text.fit_end(&title, st, max).0;
+            self.text.draw(pm, &t, st, &[], tx, y + 6.0 * s, full);
+            let ds = style(kit::BODY, 400, p.muted, s);
+            let d = self.text.fit_end(&f.detail(), ds, max).0;
+            self.text.draw(pm, &d, ds, &[], tx, y + 27.0 * s, full);
+        }
+    }
+
     /// The single-line state shown when the list has no rows.
     fn empty(&mut self, pm: &mut Pixmap, o: &Overlay, top: f32, p: &Palette, s: f32) {
         use arcade_link::design::format::format_count;
+        let list = o.fallbacks();
+        if !list.is_empty() {
+            self.fallbacks(pm, o, &list, top, p, s);
+            return;
+        }
         let w = m::WIDTH * s;
         let rh = m::ROW * s;
         let full = (0, 0, pm.width() as i32, pm.height() as i32);
@@ -451,16 +518,7 @@ impl Renderer {
         };
         let msg = self.text.fit_end(&msg, line, w - 2.0 * x).0;
         let lh = self.text.line(&msg, line, &[]).height;
-        if o.offers_content_search() {
-            self.text.draw(pm, &msg, line, &[], x, top + 6.0 * s, full);
-            let cy = top + 38.0 * s;
-            let cw = self.key_chip(pm, "/", x, cy, p, s);
-            let st = style(kit::SMALL, 400, p.muted, s);
-            let hl = self.text.line("Search inside files", st, &[]).height;
-            self.text.draw(pm, "Search inside files", st, &[], x + cw + 6.0 * s, cy - hl / 2.0, full);
-        } else {
-            self.text.draw(pm, &msg, line, &[], x, top + (rh - lh) / 2.0, full);
-        }
+        self.text.draw(pm, &msg, line, &[], x, top + (rh - lh) / 2.0, full);
     }
 
     fn section(&mut self, pm: &mut Pixmap, label: &str, y: f32, p: &Palette, s: f32) {
@@ -565,9 +623,11 @@ impl Renderer {
         let (name, cut) = self.text.fit_end(&r.name, name_st, if confirm { text_w - 60.0 * s } else { text_w - 4.0 * s });
         let spans: Vec<(usize, usize, Rgba, u16)> = r.highlights.iter().filter(|(a, _)| *a < cut).map(|&(a, b)| (a, b.min(cut), p.highlight, 600)).collect();
         let name_clip = (0, 0, (tx + text_w) as i32, pm.height() as i32);
-        self.text.draw(pm, &name, name_st, &spans, tx, y + 7.0 * s, name_clip);
-        let parent = self.text.fit_middle(&r.parent, sub_st, text_w);
-        self.text.draw(pm, &parent, sub_st, &[], tx, y + 28.0 * s, full);
+        self.text.draw(pm, &name, name_st, &spans, tx, y + 6.0 * s, name_clip);
+        // The folder reads at arm's length too: body size, not small print.
+        let folder_st = style(kit::BODY, 400, p.muted, s);
+        let parent = self.text.fit_middle(&r.parent, folder_st, text_w);
+        self.text.draw(pm, &parent, folder_st, &[], tx, y + 27.0 * s, full);
         let right = w - 20.0 * s;
         if confirm {
             let n = match &o.mode {

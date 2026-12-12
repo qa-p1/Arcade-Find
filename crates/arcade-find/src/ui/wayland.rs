@@ -51,6 +51,7 @@ use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 
 use super::dnd;
 use super::model::{metrics, Mods, Overlay};
+use super::motion::{self, Entrance};
 use super::render::Renderer;
 use crate::service::{Outcome, Service, UiMsg};
 use crate::theme::Palette;
@@ -136,6 +137,11 @@ struct Wl {
     qh: QueueHandle<Wl>,
     handle: LoopHandle<'static, Wl>,
     toast_timer: Option<RegistrationToken>,
+    /// The open motion of the current show, and its frame timer.
+    entrance: Entrance,
+    anim_timer: Option<RegistrationToken>,
+    /// When the current show was asked for, until its first frame.
+    show_asked: Option<Instant>,
     exit: bool,
 }
 
@@ -213,6 +219,9 @@ pub fn run(svc: Arc<Service>, initial: Option<UiMsg>) -> Result<(), String> {
         qh: qh.clone(),
         handle: handle.clone(),
         toast_timer: None,
+        entrance: Entrance::default(),
+        anim_timer: None,
+        show_asked: None,
         exit: false,
     };
     if let Some(m) = initial {
@@ -286,6 +295,10 @@ impl Wl {
         }
         self.overlay.visible = true;
         self.svc.set_visible(true);
+        // Content comes in over 160 ms; the surface shows and takes keys at once.
+        let now = Instant::now();
+        self.show_asked = Some(now);
+        self.entrance.begin(now);
         // The compositor picks the output, so fit the shortest one (FD-4).
         let screen = self.output_state.outputs().filter_map(|o| self.output_state.info(&o)?.logical_size.map(|(_, h)| h)).min();
         if let Some(h) = screen {
@@ -307,6 +320,12 @@ impl Wl {
         crate::debug!("wayland hide (shown={})", self.shown.is_some());
         self.press = None;
         self.drag = None;
+        // Hiding is instant (motion spec v2).
+        self.entrance.stop();
+        self.show_asked = None;
+        if let Some(t) = self.anim_timer.take() {
+            self.handle.remove(t);
+        }
         if let Some(s) = self.shown.take() {
             if let Some(v) = s.viewport {
                 v.destroy();
@@ -367,6 +386,7 @@ impl Wl {
         let palette = Palette::for_theme(settings.theme);
         let previews = self.svc.can_preview(&self.overlay.targets());
         let Some(pm) = self.renderer.render(&self.overlay, &palette, scale, find_core::now_secs(), previews) else { return };
+        let pm = self.entrance.apply(pm, Instant::now());
         let (w, h) = (pm.width() as i32, pm.height() as i32);
         let Some(s) = self.shown.as_ref() else { return };
         let Ok((buffer, canvas)) = self.pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888) else { return };
@@ -393,8 +413,29 @@ impl Wl {
             s.layer.commit();
             self.accessible.publish(&self.overlay, scale, metrics::SHADOW);
             self.accessibility.update_if_active(|| self.accessible.snapshot());
+            if let Some(asked) = self.show_asked.take() {
+                self.svc.note_first_frame(asked.elapsed());
+            }
         }
         self.svc.note_ui(&self.overlay);
+        self.schedule_frame();
+    }
+
+    /// While the open motion runs, draws its next frame after [`motion::FRAME`].
+    fn schedule_frame(&mut self) {
+        if !self.entrance.running() || self.anim_timer.is_some() {
+            return;
+        }
+        self.anim_timer = self
+            .handle
+            .insert_source(Timer::from_duration(motion::FRAME), |_, _, st: &mut Wl| {
+                st.anim_timer = None;
+                if st.shown.as_ref().is_some_and(|s| s.configured) {
+                    st.update();
+                }
+                TimeoutAction::Drop
+            })
+            .ok();
     }
 
     fn effects(&mut self, effects: Vec<super::model::Effect>) {
