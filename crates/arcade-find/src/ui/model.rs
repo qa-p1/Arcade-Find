@@ -949,9 +949,9 @@ impl Overlay {
                 self.input.set(&text);
                 self.requery()
             }
-            Fallback::Peer { action, .. } => {
+            Fallback::Peer { ref action, .. } => {
                 let title = f.title(&text);
-                vec![Effect::PeerText { action, title, text }]
+                vec![Effect::PeerText { action: action.clone(), title, text }]
             }
             Fallback::Web => vec![Effect::WebSearch(text)],
         }
@@ -1319,6 +1319,7 @@ impl Overlay {
     /// A click on list row `i` (double-click runs the primary action).
     /// A click on row `i`; `extend` (Shift) extends the selection to it.
     pub fn click(&mut self, i: usize, double: bool, extend: bool, ctx: &dyn Context) -> Vec<Effect> {
+        let fallbacks = if self.rows.is_empty() { self.fallbacks().len() } else { 0 };
         match &mut self.mode {
             Mode::Actions { items, sel, targets, .. } => {
                 if i < items.len() {
@@ -1334,7 +1335,7 @@ impl Overlay {
                 }
                 vec![]
             }
-            Mode::Results if self.rows.is_empty() && i < self.fallbacks().len() => {
+            Mode::Results if i < fallbacks => {
                 self.fallback_sel = Some(i);
                 if double {
                     return self.run_fallback(i);

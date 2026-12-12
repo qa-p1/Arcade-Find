@@ -565,6 +565,8 @@ impl Renderer {
                     }
                     self.row(pm, o, i, &o.rows[i], y, multi && o.is_selected(i), p, s, now);
                 }
+                // Fallback rows only exist with no results, which `empty` draws above.
+                Entry::Fallback(_) => {}
             }
         }
         self.scrollbar(pm, o.rows.len(), o.visible_rows(), o.scroll, top, o.list_height() * s, p, s);
