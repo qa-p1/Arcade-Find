@@ -282,7 +282,7 @@ mod tests {
         let p = dir.join("settings.json");
         let (s, note) = Settings::load(&p);
         assert_eq!(note, LoadNote::Fresh);
-        assert_eq!(s.shortcut, "Ctrl+Alt+F");
+        assert_eq!(s.shortcut, DEFAULT_SHORTCUT);
         assert!(s.exclude_names.contains(&".snapshots".to_string()));
         let mut s2 = s.clone();
         s2.show_hidden = true;
