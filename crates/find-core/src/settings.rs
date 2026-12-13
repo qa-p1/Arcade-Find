@@ -115,6 +115,8 @@ pub struct Settings {
     pub notifications: bool,
     /// The welcome flow can be opened again from Settings > General.
     pub welcome_complete: bool,
+    /// The minor version whose "What's new" card was dismissed ("1.2"); empty before any.
+    pub whats_new_seen: String,
     pub shortcut: String,
     /// `None` until decided (first run); then the user's choice.
     pub start_at_login: Option<bool>,
@@ -142,6 +144,7 @@ impl Default for Settings {
             theme: Theme::System,
             notifications: true,
             welcome_complete: false,
+            whats_new_seen: String::new(),
             shortcut: DEFAULT_SHORTCUT.into(),
             start_at_login: None,
             rescan_hours: 6,

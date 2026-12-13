@@ -19,6 +19,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   first lines, and Arcade Look's thumbnail, details and excerpt when Look is running. Enter opens Look's full
   preview; Space, Left or Esc closes the pane.
 - **Troubleshooting menu.** The tray menu groups Restart Arcade Find and About Arcade Find under Troubleshooting.
+- **What's new** at the top of Settings after an update, once per version; a new install skips it.
 - `--status` and Link's `app.status` report `firstFrameMs` as `{last, p95, samples}` over the last 20 shows (PERF-3).
 
 ### Changed

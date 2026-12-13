@@ -34,6 +34,18 @@ use crate::{autostart, hotkey, link, theme, VERSION};
 const CONNECTED_GUIDE_URL: &str = "https://github.com/qa-p1/Arcade-Find/blob/main/docs/user/with-other-apps.md";
 const LICENCES_URL: &str = "https://github.com/qa-p1/Arcade-Find/blob/main/THIRD_PARTY_NOTICES.md";
 
+/// The card at the top of Settings after an update, once per minor version (a fresh install skips it).
+const WHATS_NEW: (&str, &str) = (
+    "1.2",
+    "What's new in Find 1.2: results from your other Arcade apps (Box tools, Control apps, Shelf items) in the same \
+     search, aliases that put a file or tool first, a preview pane on Space with Arcade Look's details, and Ctrl+K \
+     for every action.",
+);
+
+fn minor_version() -> String {
+    env!("CARGO_PKG_VERSION").split('.').take(2).collect::<Vec<_>>().join(".")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     General,
@@ -775,6 +787,17 @@ impl eframe::App for SettingsApp {
                     self.welcome_page(ui, &kit, ctx);
                     return;
                 }
+                if self.settings.whats_new_seen != WHATS_NEW.0 && minor_version() == WHATS_NEW.0 {
+                    let mut seen = false;
+                    kit.notice_action(ui, WHATS_NEW.1, Tone::Accent, |ui| {
+                        seen = kit.button(ui, "Got it", ButtonKind::Default).clicked();
+                    });
+                    ui.add_space(16.0);
+                    if seen {
+                        self.settings.whats_new_seen = WHATS_NEW.0.into();
+                        self.save(ctx);
+                    }
+                }
                 match page {
                     Page::General => self.general(ui, &kit, ctx),
                     Page::Shortcuts => self.shortcuts(ui, &kit, ctx),
@@ -840,6 +863,8 @@ impl SettingsApp {
     fn finish_welcome(&mut self, ctx: &egui::Context) {
         self.welcome = false;
         self.settings.welcome_complete = true;
+        // A new user was just shown around: nothing is "new" to them.
+        self.settings.whats_new_seen = minor_version();
         self.save(ctx);
     }
 

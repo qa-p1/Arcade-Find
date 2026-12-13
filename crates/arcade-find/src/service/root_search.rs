@@ -81,8 +81,11 @@ fn live_query(locations: &Locations, app: &str, query: &str) -> Vec<SearchItem> 
 
 /// A provider no longer has the item (Link 1.4 `not_found`; older Links
 /// read the unknown code as `internal`).
+/// The item is gone (Link 1.4 `not_found`). Link 1.1 has no such code, so it arrives as Internal: the reason says
+/// so (Box: "Arcade Box has no such tool", reason `not_found`), or older providers put it in the message.
 fn is_not_found(e: &LinkError) -> bool {
-    e.code == ErrorCode::Internal && (e.message.starts_with("not_found") || e.message.to_ascii_lowercase().contains("not found"))
+    e.reason.as_deref() == Some("not_found")
+        || (e.code == ErrorCode::Internal && (e.message.starts_with("not_found") || e.message.to_ascii_lowercase().contains("not found")))
 }
 
 /// The rows for ranked sections: an exact alias or title leads (goes before
@@ -462,5 +465,8 @@ mod tests {
         assert!(is_not_found(&LinkError::internal("not_found: no such item")));
         assert!(is_not_found(&LinkError::internal("Item not found")));
         assert!(!is_not_found(&LinkError::unavailable("busy")));
+        let mut boxed = LinkError::internal("Arcade Box has no such tool");
+        boxed.reason = Some("not_found".into());
+        assert!(is_not_found(&boxed), "Box names the reason, not the message");
     }
 }
