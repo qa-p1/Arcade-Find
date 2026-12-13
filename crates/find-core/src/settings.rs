@@ -209,9 +209,9 @@ impl Settings {
         self.rows.stretch = self.rows.stretch.clamp(self.rows.visible, 30);
         self.roots.retain(|r| !r.trim().is_empty());
         self.roots.dedup();
-        if self.shortcut.trim().is_empty() {
-            self.shortcut = DEFAULT_SHORTCUT.into();
-        }
+        // An empty shortcut is "none" (Link 1.4: another app took it with app.shortcuts.set ""); it stays off
+        // until the user records a new one, so the chord doesn't come back and clash after a restart.
+        self.shortcut = self.shortcut.trim().to_string();
     }
 
     /// Absolute root folders, with nested and duplicate roots removed.
@@ -290,6 +290,10 @@ mod tests {
         let (s3, note) = Settings::load(&p);
         assert_eq!(note, LoadNote::Loaded);
         assert!(s3.show_hidden);
+        let mut none = s3.clone();
+        none.shortcut = String::new();
+        none.save(&p).unwrap();
+        assert_eq!(Settings::load(&p).0.shortcut, "", "a cleared shortcut stays cleared");
         std::fs::remove_dir_all(dir).ok();
     }
 

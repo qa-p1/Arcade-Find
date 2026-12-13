@@ -23,6 +23,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `--status` and Link's `app.status` report `firstFrameMs` as `{last, p95, samples}` over the last 20 shows (PERF-3).
 
 ### Changed
+- **Picking a shortcut works like the other Arcade apps (Link 1.4).** The recorder hears any chord, including one
+  another program holds, and says who has it: another Arcade app (**Take it from <App>**), Windows or macOS
+  (**Use anyway** where the system still hands it out) or a program holding it right now (**Choose another**).
+  Another app's "Take it from Find" clears Find's shortcut, and it stays cleared after a restart instead of coming
+  back as Ctrl+Alt+F.
 - Result rows are 56 px with 15 px names and 14 px folders, dates and sizes; action rows and the details pane use the
   same sizes, so overlay text is never under 14 px.
 - New installs on macOS open Find with Option+Command+F (the Arcade macOS shortcut family). Existing settings keep

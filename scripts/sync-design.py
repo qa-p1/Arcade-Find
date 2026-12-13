@@ -4,8 +4,9 @@
     python3 scripts/sync-design.py --link ../Arcade-Link   # an existing checkout
     python3 scripts/sync-design.py                         # clones the tag
 
-The tag is the one crates/arcade-find/Cargo.toml pins arcade-link to; the
-checkout's HEAD must be that tag's commit. Colours, sizes, the icon table,
+The tag (or, before a Link release is tagged, the commit `rev`) is the one
+crates/arcade-find/Cargo.toml pins arcade-link to; the checkout's HEAD must be
+that commit. Colours, sizes, the icon table,
 Inter and the format helpers come from the arcade-link crate itself (features
 `design` and `design-egui`), so only files the build or the packages read
 from disk are copied: the app glyphs (assets/glyphs/) and Find's launcher icon
@@ -45,10 +46,15 @@ OWNED = ["assets/glyphs", "assets/app-icon", "assets/design-licenses"]
 
 
 def pinned_tag() -> str:
-    match = re.search(r'arcade-link = \{[^}]*tag = "([^"]+)"', (ROOT / "crates/arcade-find/Cargo.toml").read_text())
+    """The pinned tag, or the pinned commit (`rev`) before a Link release is tagged."""
+    match = re.search(r'arcade-link = \{[^}]*(?:tag|rev) = "([^"]+)"', (ROOT / "crates/arcade-find/Cargo.toml").read_text())
     if not match:
-        raise SystemExit("crates/arcade-find/Cargo.toml doesn't pin arcade-link to a tag")
+        raise SystemExit("crates/arcade-find/Cargo.toml doesn't pin arcade-link to a tag or rev")
     return match.group(1)
+
+
+def is_rev(pin: str) -> bool:
+    return re.fullmatch(r"[0-9a-f]{40}", pin) is not None
 
 
 def git(link: Path, *args: str) -> str:
@@ -81,11 +87,19 @@ def sync(link: Path, tag: str) -> None:
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, destination)
         lines.append(f"{hashlib.sha256(destination.read_bytes()).hexdigest()}  {target}")
+    if is_rev(tag):
+        # The crate's version, or the workspace's when the crate inherits it.
+        manifests = [link / "crates/arcade-link/Cargo.toml", link / "Cargo.toml"]
+        version = next(m.group(1) for p in manifests if (m := re.search(r'^version = "([^"]+)"', p.read_text(), re.M)))
+        origin = [f"Copied unchanged from [Arcade Link]({LINK_URL}/tree/{commit}) version `{version}` (commit",
+                  f"`{commit}`, before its tag) by `scripts/sync-design`; never edit these files here."]
+    else:
+        origin = [f"Copied unchanged from [Arcade Link]({LINK_URL}/tree/{tag}) tag `{tag}` (commit",
+                  f"`{commit}`) by `scripts/sync-design`; never edit these files here."]
     section = "\n".join([
         f"## {HEADER}",
         "",
-        f"Copied unchanged from [Arcade Link]({LINK_URL}/tree/{tag}) tag `{tag}` (commit",
-        f"`{commit}`) by `scripts/sync-design`; never edit these files here.",
+        *origin,
         "License: MIT OR Apache-2.0.",
         "",
         "```text",
@@ -115,7 +129,11 @@ def main(argv: list[str]) -> int:
         return 0
     with tempfile.TemporaryDirectory() as temp:
         checkout = Path(temp) / "Arcade-Link"
-        subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--branch", tag, LINK_URL, str(checkout)], check=True)
+        if is_rev(tag):
+            subprocess.run(["git", "clone", "--quiet", "--filter=blob:none", LINK_URL, str(checkout)], check=True)
+            subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", tag], check=True)
+        else:
+            subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--branch", tag, LINK_URL, str(checkout)], check=True)
         sync(checkout, tag)
     return 0
 

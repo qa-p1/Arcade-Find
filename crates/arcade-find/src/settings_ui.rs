@@ -880,13 +880,14 @@ impl SettingsApp {
                 default: find_core::settings::DEFAULT_SHORTCUT,
                 allow_clear: false,
             };
-            changed |= self.recorder.row(ui, kit, &spec, &mut self.settings.shortcut, |accelerator| {
-                self.registry
-                    .as_ref()
-                    .and_then(|registry| registry.shortcut_owner(crate::identity::ID, accelerator))
-                    .or_else(|| desktop_bindings.conflict(accelerator))
-                    .or_else(|| hotkey::known_conflict(accelerator).map(str::to_string))
+            let registry = self.registry.clone();
+            let current = self.settings.shortcut.clone();
+            changed |= self.recorder.row_checked(ui, kit, &spec, &mut self.settings.shortcut, |accelerator| {
+                hotkey::conflict(registry.as_ref(), desktop_bindings.conflict(accelerator), accelerator, &current)
             });
+            if let Some(taken) = self.recorder.take_overwritten() {
+                hotkey::release_from_peer(taken, self.settings.shortcut.clone());
+            }
         });
         if let Some(error) = &self.desktop_bindings_error {
             kit.notice_action(ui, error, Tone::Warn, |ui| {
@@ -1018,6 +1019,7 @@ impl SettingsApp {
         let status = match state.as_ref().and_then(|s| s["mode"].as_str()) {
             Some("native") => "Registered with the system.".to_string(),
             Some("hyprland") => "Bound in the running Hyprland session.".to_string(),
+            Some("off") => "No shortcut. Another app took it or it was cleared: record one to use Find from anywhere.".to_string(),
             Some("manual") | Some("failed") => "Not active yet: see below.".to_string(),
             Some(_) => String::new(),
             None if self.status.is_none() => "Checking…".to_string(),
@@ -1028,13 +1030,13 @@ impl SettingsApp {
         let mut changed = false;
         kit.list(ui, |ui| {
             let spec = ShortcutSpec { title: "Open Arcade Find", description: &status, default: find_core::settings::DEFAULT_SHORTCUT, allow_clear: false };
-            changed |= self.recorder.row(ui, kit, &spec, &mut self.settings.shortcut, |accelerator| {
-                registry
-                    .as_ref()
-                    .and_then(|r| r.shortcut_owner(crate::identity::ID, accelerator))
-                    .or_else(|| desktop_bindings.conflict(accelerator))
-                    .or_else(|| hotkey::known_conflict(accelerator).map(|what| format!("{what} (usually)")))
+            let current = self.settings.shortcut.clone();
+            changed |= self.recorder.row_checked(ui, kit, &spec, &mut self.settings.shortcut, |accelerator| {
+                hotkey::conflict(registry.as_ref(), desktop_bindings.conflict(accelerator), accelerator, &current)
             });
+            if let Some(taken) = self.recorder.take_overwritten() {
+                hotkey::release_from_peer(taken, self.settings.shortcut.clone());
+            }
         });
         if let Some(error) = &self.desktop_bindings_error {
             kit.notice_action(ui, error, Tone::Warn, |ui| {

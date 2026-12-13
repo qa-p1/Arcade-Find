@@ -344,6 +344,11 @@ fn real_resident_rebinds_with_fake_hyprctl_and_persists_manifest_and_import() {
     client.shortcuts_set("show", "Ctrl+Alt+H").unwrap();
     assert!(client.settings_import(&exported).unwrap().imported);
     assert_eq!(Settings::load(&paths.settings_file()).0.shortcut, "Ctrl+Alt+G");
+    // Link 1.4: another app's "Take it from Find" clears the binding, and it stays cleared.
+    assert!(client.shortcuts_set("show", "").unwrap().applied);
+    assert_eq!(Settings::load(&paths.settings_file()).0.shortcut, "");
+    assert_eq!(arcade_link::Registry::load(&loc).get(arcade_find::identity::ID).unwrap().shortcuts[0].accelerator, "");
+    client.shortcuts_set("show", "Ctrl+Alt+G").unwrap();
     assert!(std::fs::read_to_string(log).unwrap().contains("CTRL + ALT + G"));
     client.menu_invoke("rescan").unwrap();
     let before = client.status().unwrap()["pid"].as_u64().unwrap();

@@ -80,12 +80,12 @@ pub fn manifest(settings: &Settings) -> Manifest {
     m.name = crate::identity::NAME.into();
     m.launch.background = vec!["--background".into()];
     m.launch.invoke = Some(vec![arcade_link::oneshot::FLAG.into()]);
-    if !settings.shortcut.trim().is_empty() {
-        m.shortcuts.push(Shortcut {
-            id: "show".into(),
-            accelerator: arcade_link::accelerator::normalize(&settings.shortcut).unwrap_or_else(|_| settings.shortcut.trim().into()),
-        });
-    }
+    // A cleared shortcut is published empty (Link 1.4), so other apps' recorders stop reporting it.
+    let accelerator = match settings.shortcut.trim() {
+        "" => String::new(),
+        s => arcade_link::accelerator::normalize(s).unwrap_or_else(|_| s.into()),
+    };
+    m.shortcuts.push(Shortcut { id: "show".into(), accelerator });
     m.settings.link_enabled = settings.link.enabled;
     m.actions = actions();
     m
