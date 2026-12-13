@@ -1,5 +1,6 @@
 //! The tray (menu bar) icon, with the family menu (SPEC §8.3):
-//! Open Arcade Find · Open Settings · Restart Arcade Find · — · Quit Arcade Find.
+//! Open Arcade Find · Settings · Rescan index · Troubleshooting ▸ (Restart
+//! Arcade Find, About Arcade Find) · — · Quit Arcade Find (Link 1.4).
 //! A click opens Settings (on macOS the click opens the menu). Linux uses
 //! StatusNotifierItem (ksni) and shows up when a tray host appears later.
 
@@ -15,6 +16,7 @@ enum Item {
     Settings,
     Rescan,
     Restart,
+    About,
     Quit,
 }
 
@@ -30,6 +32,11 @@ fn run(svc: &Weak<Service>, item: Item) {
             let reply = s.command(Command::Restart);
             if reply["ok"] != true {
                 s.send(UiMsg::Toast(reply["error"].as_str().unwrap_or("Couldn't restart").into(), crate::ui::model::ToastKind::Error));
+            }
+        }
+        Item::About => {
+            if let Err(e) = s.open_settings_page(Some("about")) {
+                s.send(UiMsg::Toast(e.to_string(), crate::ui::model::ToastKind::Error));
             }
         }
         Item::Quit => s.send(UiMsg::Quit),
@@ -74,8 +81,13 @@ mod imp {
                 item("Open Arcade Find", Item::Open),
                 item("Settings", Item::Settings),
                 item("Rescan index", Item::Rescan),
+                ksni::menu::SubMenu {
+                    label: "Troubleshooting".into(),
+                    submenu: vec![item("Restart Arcade Find", Item::Restart), item("About Arcade Find", Item::About)],
+                    ..Default::default()
+                }
+                .into(),
                 ksni::MenuItem::Separator,
-                item("Restart Arcade Find", Item::Restart),
                 item("Quit Arcade Find", Item::Quit),
             ]
         }
@@ -127,7 +139,7 @@ mod imp {
 #[cfg(not(target_os = "linux"))]
 mod imp {
     use super::*;
-    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
     type MenuTargets = (Vec<(tray_icon::menu::MenuId, Item)>, Weak<Service>);
@@ -158,9 +170,11 @@ mod imp {
         let settings = MenuItem::new("Settings", true, None);
         let rescan = MenuItem::new("Rescan index", true, None);
         let restart = MenuItem::new("Restart Arcade Find", true, None);
+        let about = MenuItem::new("About Arcade Find", true, None);
+        let troubleshooting = Submenu::with_items("Troubleshooting", true, &[&restart, &about]).map_err(|e| e.to_string())?;
         let quit = MenuItem::new("Quit Arcade Find", true, None);
         let menu = Menu::new();
-        menu.append_items(&[&open, &settings, &rescan, &PredefinedMenuItem::separator(), &restart, &quit]).map_err(|e| e.to_string())?;
+        menu.append_items(&[&open, &settings, &rescan, &troubleshooting, &PredefinedMenuItem::separator(), &quit]).map_err(|e| e.to_string())?;
         let px = 32;
         let icon = Icon::from_rgba(crate::ui::icons::tray_icon_rgba(px, crate::theme::system_dark()), px, px).map_err(|e| e.to_string())?;
         let tray = TrayIconBuilder::new()
@@ -175,6 +189,7 @@ mod imp {
             (settings.id().clone(), Item::Settings),
             (rescan.id().clone(), Item::Rescan),
             (restart.id().clone(), Item::Restart),
+            (about.id().clone(), Item::About),
             (quit.id().clone(), Item::Quit),
         ];
         // muda and tray-icon keep their first handler for the process, so a

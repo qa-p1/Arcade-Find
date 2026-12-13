@@ -5,6 +5,28 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Other Arcade apps in your results.** When Arcade Link is on, apps that offer search rows (Control's apps, Box's
+  tools, Clipboard's clips, Shelf's items) show under your files in their own sections, and an exact match of an
+  app's row comes first. Apps that keep a list are matched at once; running apps that answer live get 120 ms and are
+  otherwise left out, so typing never waits. Enter runs the row's main action in the app that owns it (starting it in
+  the background when needed); Ctrl+K lists all of its actions, including those of other apps with the same thing.
+  Turn it off in Settings › Connected apps › Show other apps in results.
+- **Aliases.** Ctrl+K › Assign alias gives a file or another app's row a short word; typing that word puts it first.
+- **Learns what you pick.** Other apps' rows you run rank higher (a 14-day half-life). It stays on this device;
+  Settings › Connected apps › What Find learned › Forget clears it and your aliases.
+- **Preview pane.** Space (or Right at the end of the query) opens a pane under the search with the file's facts and
+  first lines, and Arcade Look's thumbnail, details and excerpt when Look is running. Enter opens Look's full
+  preview; Space, Left or Esc closes the pane.
+- **Troubleshooting menu.** The tray menu groups Restart Arcade Find and About Arcade Find under Troubleshooting.
+- `--status` and Link's `app.status` report `firstFrameMs` as `{last, p95, samples}` over the last 20 shows (PERF-3).
+
+### Changed
+- Result rows are 56 px with 15 px names and 14 px folders, dates and sizes; action rows and the details pane use the
+  same sizes, so overlay text is never under 14 px.
+- New installs on macOS open Find with Option+Command+F (the Arcade macOS shortcut family). Existing settings keep
+  their shortcut.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

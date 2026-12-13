@@ -217,11 +217,7 @@ pub fn read_snapshot(path: &Path, app: &str) -> Option<Vec<SearchItem>> {
 
 /// A live provider's `search.query` answer, validated.
 pub fn parse_live(answer: &Value) -> Vec<SearchItem> {
-    answer
-        .get("items")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().take(20).filter_map(SearchItem::parse).collect())
-        .unwrap_or_default()
+    answer.get("items").and_then(Value::as_array).map(|a| a.iter().take(20).filter_map(SearchItem::parse).collect()).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -259,9 +255,8 @@ fn words(s: &str) -> impl Iterator<Item = &str> {
 
 /// `query` starts at a word boundary of `text` other than its start.
 fn word_prefix(text: &str, query: &str) -> bool {
-    text.char_indices().any(|(i, c)| {
-        i > 0 && c.is_alphanumeric() && !text[..i].chars().next_back().is_some_and(char::is_alphanumeric) && text[i..].starts_with(query)
-    })
+    text.char_indices()
+        .any(|(i, c)| i > 0 && c.is_alphanumeric() && !text[..i].chars().next_back().is_some_and(char::is_alphanumeric) && text[i..].starts_with(query))
 }
 
 /// The tier of `item` for `query` (already [`norm`]alized), with
@@ -672,7 +667,10 @@ mod tests {
             let want = case["expect"].as_array().unwrap();
             assert_eq!(rows.len(), want.len(), "{}", case["name"]);
             for w in want {
-                let r = rows.iter().find(|r| r.item.id == w["id"].as_str().unwrap()).unwrap_or_else(|| panic!("{}: {}", case["name"], w["id"]));
+                let r = rows
+                    .iter()
+                    .find(|r| r.item.id == w["id"].as_str().unwrap() && r.provider.app == w["app"].as_str().unwrap())
+                    .unwrap_or_else(|| panic!("{}: {}", case["name"], w["id"]));
                 assert_eq!(r.provider.app, w["app"].as_str().unwrap());
                 let others: Vec<(String, String, String)> =
                     r.others.iter().flat_map(|(p, i)| i.actions.iter().map(|a| (p.app.clone(), i.id.clone(), a.id.clone()))).collect();
@@ -760,10 +758,13 @@ mod tests {
     #[test]
     fn manifest_search_field_declares_a_provider() {
         let live = json!({"id": "arcade.control", "search": {"mode": "live", "title": "Apps", "kinds": ["app"]}});
-        assert_eq!(provider_of(&live, "Arcade Control"), Some(prov("arcade.control", "Apps", Mode::Live)).map(|mut p| {
-            p.app_name = "Arcade Control".into();
-            p
-        }));
+        assert_eq!(
+            provider_of(&live, "Arcade Control"),
+            Some(prov("arcade.control", "Apps", Mode::Live)).map(|mut p| {
+                p.app_name = "Arcade Control".into();
+                p
+            })
+        );
         let snap = json!({"id": "arcade.box", "search": {"mode": "snapshot"}});
         assert_eq!(provider_of(&snap, "Arcade Box").unwrap().title, "Arcade Box");
         assert_eq!(provider_of(&snap, "Arcade Box").unwrap().mode, Mode::Snapshot);

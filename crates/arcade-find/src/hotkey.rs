@@ -599,8 +599,22 @@ mod tests {
     /// The default must not clash with the Arcade family's defaults (SPEC §8.5).
     #[test]
     fn default_clashes_with_no_family_shortcut() {
-        let family =
-            ["Ctrl+Alt+Space", "Super+Shift+Space", "Ctrl+Alt+Shift+Space", "Ctrl+Alt+Shift+L", "Ctrl+Shift+Space", "Ctrl+Alt+V", "Super+Shift+V", "F8"];
+        let family = [
+            "Ctrl+Alt+Space",
+            "Super+Shift+Space",
+            "Ctrl+Alt+Shift+Space",
+            "Ctrl+Alt+Shift+L",
+            "Ctrl+Shift+Space",
+            "Ctrl+Alt+V",
+            "Super+Shift+V",
+            "F8",
+            "Alt+Super+Y",
+            "Alt+Super+V",
+            "Alt+Super+S",
+            "Alt+Super+U",
+            "Alt+Shift+Super+L",
+            "Shift+Super+Space",
+        ];
         let ours = arcade_link::registry::normalize_accelerator(find_core::settings::DEFAULT_SHORTCUT);
         for f in family {
             assert_ne!(arcade_link::registry::normalize_accelerator(f), ours, "{f}");

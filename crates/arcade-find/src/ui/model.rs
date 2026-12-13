@@ -314,7 +314,10 @@ pub enum ActionId {
     Peer(PeerAction),
     /// An action of a peer row's item, run by `app` (the row's owner or an app
     /// whose copy was merged into it) through `search.run`.
-    Item { app: String, action: String },
+    Item {
+        app: String,
+        action: String,
+    },
     /// Give the row a short word that finds it first.
     Alias,
 }
@@ -424,13 +427,30 @@ impl ActionItem {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mode {
     Results,
-    Actions { items: Vec<ActionItem>, all: Vec<ActionItem>, sel: usize, scroll: usize, filter: TextInput, targets: Vec<Row> },
-    Rename { row: usize, input: TextInput },
-    ConfirmTrash { targets: Vec<Row> },
+    Actions {
+        items: Vec<ActionItem>,
+        all: Vec<ActionItem>,
+        sel: usize,
+        scroll: usize,
+        filter: TextInput,
+        targets: Vec<Row>,
+    },
+    Rename {
+        row: usize,
+        input: TextInput,
+    },
+    ConfirmTrash {
+        targets: Vec<Row>,
+    },
     /// The inline preview pane (Space, Right, Ctrl+I) for the selected row.
-    Details { row: Row },
+    Details {
+        row: Row,
+    },
     /// Typing an alias for `row`.
-    Alias { row: Row, input: TextInput },
+    Alias {
+        row: Row,
+        input: TextInput,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -514,11 +534,19 @@ pub enum Effect {
     /// Open a web search for the text (a fallback row the user picked).
     WebSearch(String),
     /// Run a peer row's action (`search.run` in the app that owns it).
-    RunItem { row: Row, app: String, action: String },
+    RunItem {
+        row: Row,
+        app: String,
+        action: String,
+    },
     /// Fill the preview pane for this file ([`Overlay::set_preview`]).
     WantPreview(Row),
     /// Save `alias` for the row with this key.
-    SetAlias { key: String, alias: String, name: String },
+    SetAlias {
+        key: String,
+        alias: String,
+        name: String,
+    },
 }
 
 /// Asks the controller things the model can't know.
@@ -1573,7 +1601,12 @@ impl Overlay {
             // Space (while moving through the list) or Right (with the caret
             // at the end of the query): the inline preview pane.
             Key::Space if self.nav && !self.rows.is_empty() && !primary => return self.open_preview(),
-            Key::Right if !primary && !shift && !self.rows.is_empty() && (self.nav || (self.input.cursor == self.input.text.len() && self.input.selected_text().is_none())) => {
+            Key::Right
+                if !primary
+                    && !shift
+                    && !self.rows.is_empty()
+                    && (self.nav || (self.input.cursor == self.input.text.len() && self.input.selected_text().is_none())) =>
+            {
                 return self.open_preview();
             }
             Key::Tab => {
@@ -1747,6 +1780,7 @@ mod tests {
             pinned: false,
             section: None,
             missing: false,
+            peer: None,
         }
     }
 
@@ -2064,13 +2098,16 @@ mod tests {
         assert_eq!(o.input.text, "a b");
         results(&mut o, 3);
         o.key(&KeyEvent::new(Key::Down), &Ctx(true));
+        // Space opens the inline preview pane (Find's facts, then Look's).
         let e = o.key(&KeyEvent::new(Key::Space), &Ctx(true));
-        assert!(matches!(&e[0], Effect::Preview(r) if r[0].name == "f1.txt"));
-        // Without Look, Space shows details.
-        let e = o.key(&KeyEvent::new(Key::Space), &Ctx(false));
-        assert!(e.is_empty());
+        assert!(matches!(&e[0], Effect::WantPreview(r) if r.name == "f1.txt"));
         assert!(matches!(o.mode, Mode::Details { .. }));
-        o.key(&KeyEvent::new(Key::Escape), &Ctx(false));
+        // Space again closes it; Enter in the pane opens Look's full preview.
+        assert!(o.key(&KeyEvent::new(Key::Space), &Ctx(true)).is_empty());
+        assert!(matches!(o.mode, Mode::Results));
+        o.key(&KeyEvent::new(Key::Space), &Ctx(false));
+        let e = o.key(&KeyEvent::new(Key::Enter), &Ctx(true));
+        assert!(matches!(&e[0], Effect::Preview(r) if r[0].name == "f1.txt"));
         assert!(matches!(o.mode, Mode::Results));
         // Typing a letter returns to the query.
         let e = o.key(&KeyEvent::ch('z'), &Ctx(true));

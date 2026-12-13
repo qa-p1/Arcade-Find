@@ -9,8 +9,14 @@ use crate::paths::{expand_tilde, write_atomic};
 
 pub const SCHEMA: u32 = 1;
 
-/// The default global shortcut (no clash with Box, Look, Lens, Clipboard or Wheel).
+/// The default global shortcut for new installs (no clash with Box, Look,
+/// Lens, Clipboard or Wheel). macOS uses the Option+Command family (Link 1.4
+/// SPEC §8.5): Control+Option combinations collide with system and editor
+/// keys there. Existing settings keep the shortcut they have.
+#[cfg(not(target_os = "macos"))]
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+F";
+#[cfg(target_os = "macos")]
+pub const DEFAULT_SHORTCUT: &str = "Alt+Super+F";
 
 pub fn default_exclude_names() -> Vec<String> {
     [".git", "node_modules", "target", ".cache", "__pycache__", ".venv", ".snapshots"].iter().map(|s| s.to_string()).collect()
@@ -79,11 +85,14 @@ pub struct LinkSettings {
     pub enabled: bool,
     /// Peers switched off in this app ("Use with Arcade Find" off).
     pub disabled_peers: Vec<String>,
+    /// Show other Arcade apps' rows (apps, tools, clips) under file results
+    /// (Link 1.4 search providers). Off: Find shows only files, as before.
+    pub search_apps: bool,
 }
 
 impl Default for LinkSettings {
     fn default() -> Self {
-        LinkSettings { enabled: true, disabled_peers: Vec::new() }
+        LinkSettings { enabled: true, disabled_peers: Vec::new(), search_apps: true }
     }
 }
 

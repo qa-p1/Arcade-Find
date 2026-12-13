@@ -46,6 +46,10 @@ enum Page {
 
 /// The standard order (STANDARD §6): General, Shortcuts, Find's own pages,
 /// Connected apps, About.
+/// Opens Settings on a page by its title in lower case ("about"): the
+/// tray's Troubleshooting › About.
+pub const PAGE_ENV: &str = "ARCADE_FIND_SETTINGS_PAGE";
+
 const PAGES: [(Page, &str, &str); 6] = [
     (Page::General, "General", "settings"),
     (Page::Shortcuts, "Shortcuts", "keyboard"),
@@ -302,7 +306,7 @@ impl SettingsApp {
             pending_commands: 0,
             notify_close: Arc::new(AtomicBool::new(true)),
             settings,
-            page: 0,
+            page: std::env::var(PAGE_ENV).ok().and_then(|want| PAGES.iter().position(|(_, title, _)| title.eq_ignore_ascii_case(&want))).unwrap_or(0),
             status: None,
             status_at: None,
             registry: None,
@@ -1353,7 +1357,34 @@ impl SettingsApp {
                     "Their actions show for your results (Tab), and they can search with Find.",
                 )
                 .changed();
+            if self.settings.link.enabled {
+                changed |= kit
+                    .switch_row(
+                        ui,
+                        &mut self.settings.link.search_apps,
+                        "Show other apps in results",
+                        "Apps, tools and clips that match what you type show under your files.",
+                    )
+                    .changed();
+            }
         });
+        if self.settings.link.enabled && self.settings.link.search_apps {
+            let mut forget = false;
+            kit.list(ui, |ui| {
+                kit.row(ui, "What Find learned", "Other apps' rows you pick rank higher, and your aliases. Kept on this device only.", |ui| {
+                    forget = kit.button(ui, "Forget", ButtonKind::Default).clicked();
+                });
+            });
+            if forget {
+                match crate::service::forget_learning(&self.paths.data) {
+                    Ok(()) => {
+                        changed = true;
+                        self.toast("Find forgot what it learned and your aliases.", Tone::Ok);
+                    }
+                    Err(_) => self.toast("Couldn't forget them. Check that Find's data folder is writable.", Tone::Danger),
+                }
+            }
+        }
         kit.section_head(ui, "Apps");
         if let Some(error) = self.registry_error.clone() {
             let mut retry = false;
