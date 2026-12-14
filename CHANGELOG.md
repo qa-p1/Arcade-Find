@@ -38,6 +38,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - New installs on macOS open Find with Option+Command+F (the Arcade macOS shortcut family). Existing settings keep
   their shortcut.
 
+### Fixed
+- Settings › Shortcuts updates the line under Open Arcade Find right after you record a key; it used to keep
+  saying "No shortcut" next to the new key until you changed page.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

@@ -383,8 +383,16 @@ impl SettingsApp {
     }
 
     fn refresh_status(&self, ctx: &egui::Context) {
+        self.refresh_status_after(ctx, Duration::ZERO);
+    }
+
+    /// Reads the resident's status after `delay`: a saved shortcut is applied by the resident's UI thread (or a
+    /// compositor worker) after the reload returns, so the line under "Open Arcade Find" is read again a moment
+    /// later instead of keeping the old state ("No shortcut" next to the new key).
+    fn refresh_status_after(&self, ctx: &egui::Context, delay: Duration) {
         let (tx, p, c) = (self.tx.clone(), self.paths.clone(), ctx.clone());
         std::thread::spawn(move || {
+            std::thread::sleep(delay);
             let s = instance::send(&p, &Command::Status, Duration::from_secs(2)).ok();
             let _ = tx.send(Bg::Status(s));
             c.request_repaint();
@@ -543,6 +551,10 @@ impl SettingsApp {
                         save_failed = true;
                     } else {
                         self.save_error = None;
+                        if self.pending_saves == 0 {
+                            self.refresh_status(ctx);
+                            self.refresh_status_after(ctx, Duration::from_millis(400));
+                        }
                     }
                 }
                 Bg::CommandDone(result) => {
