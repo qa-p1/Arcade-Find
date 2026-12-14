@@ -21,8 +21,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **Troubleshooting menu.** The tray menu groups Restart Arcade Find and About Arcade Find under Troubleshooting.
 - **What's new** at the top of Settings after an update, once per version; a new install skips it.
 - `--status` and Link's `app.status` report `firstFrameMs` as `{last, p95, samples}` over the last 20 shows (PERF-3).
+- **Find says when its shortcut is used (Link 1.4).** Pressing Find's shortcut, or a desktop or Hyprland binding that
+  runs `arcade-find --toggle`, sends `shortcut.used` to apps that listen (Tools' first-run tour confirms the key with
+  it). The manifest lists the event.
 
 ### Changed
+- The overlay's open motion and its first-frame timing use Arcade Link's motion tokens, easing and PERF-3 statistics
+  instead of Find's own copies (same values).
 - **Picking a shortcut works like the other Arcade apps (Link 1.4).** The recorder hears any chord, including one
   another program holds, and says who has it: another Arcade app (**Take it from <App>**), Windows or macOS
   (**Use anyway** where the system still hands it out) or a program holding it right now (**Choose another**).

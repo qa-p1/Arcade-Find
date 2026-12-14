@@ -14,45 +14,19 @@ use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
-/// How long the content takes to come in.
-pub const ENTER: Duration = Duration::from_millis(160);
+use arcade_link::design::motion as kit;
+
+/// How long the content takes to come in (the kit's overlay-in token).
+pub const ENTER: Duration = Duration::from_millis(kit::OVERLAY_IN_MS);
 /// The content's starting scale (never from 0).
-pub const FROM_SCALE: f32 = 0.97;
+pub const FROM_SCALE: f32 = kit::OVERLAY_FROM_SCALE;
 /// Time between animation frames (about 120 per second; the display paces
 /// what it shows).
 pub const FRAME: Duration = Duration::from_millis(8);
 
 /// The kit's ease-out curve, cubic-bezier(0.23, 1, 0.32, 1), at `t` in 0..=1.
 pub fn ease_out(t: f32) -> f32 {
-    cubic_bezier(0.23, 1.0, 0.32, 1.0, t)
-}
-
-/// A CSS cubic-bezier timing function at `x` (the share of time elapsed):
-/// finds the curve parameter whose x is `x` by bisection, then returns its y.
-fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    if x <= 0.0 || x >= 1.0 {
-        return x;
-    }
-    let at = |a: f32, b: f32, u: f32| {
-        let v = 1.0 - u;
-        3.0 * v * v * u * a + 3.0 * v * u * u * b + u * u * u
-    };
-    let (mut lo, mut hi) = (0.0f32, 1.0f32);
-    let mut u = x;
-    for _ in 0..24 {
-        let got = at(x1, x2, u);
-        if (got - x).abs() < 1e-5 {
-            break;
-        }
-        if got < x {
-            lo = u;
-        } else {
-            hi = u;
-        }
-        u = (lo + hi) / 2.0;
-    }
-    at(y1, y2, u)
+    arcade_link::design::ease(kit::EASE_OUT, t)
 }
 
 /// 0 not read yet, 1 animate, 2 don't.
@@ -256,7 +230,7 @@ mod tests {
     fn a_linear_bezier_is_the_identity() {
         for i in 0..=10 {
             let x = i as f32 / 10.0;
-            assert!((cubic_bezier(1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, x) - x).abs() < 1e-3);
+            assert!((arcade_link::design::ease([1.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0], x) - x).abs() < 1e-3);
         }
     }
 

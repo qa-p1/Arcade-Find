@@ -138,6 +138,7 @@ fn install_native_handler(svc: &Arc<Service>, id: u32) {
             if e.id == NATIVE_ID.load(Ordering::SeqCst) && e.state == global_hotkey::HotKeyState::Pressed {
                 let target = NATIVE_TARGET.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 if let Some(s) = target.and_then(|w| w.upgrade()) {
+                    s.shortcut_used();
                     s.send(UiMsg::Toggle);
                 }
             }

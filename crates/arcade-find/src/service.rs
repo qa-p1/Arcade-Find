@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
+use arcade_link::perf::FirstFrameStats;
 use arcade_link::{Locations, Presence, SharedRegistry};
 use serde_json::{json, Value};
 
@@ -255,7 +256,7 @@ pub struct Service {
     ui_state: Mutex<Value>,
     /// Request-to-first-frame times of the last 20 shows (PERF-3), for
     /// `--status` and Link's `app.status`.
-    first_frames: Mutex<FirstFrames>,
+    first_frames: Mutex<FirstFrameStats>,
     /// The overlay's previous query, so each keystroke narrows its results.
     narrow: Mutex<find_core::search::Narrowing>,
     /// Root search: other apps' rows, aliases and their frecency.
@@ -299,7 +300,7 @@ impl Service {
             tray_state: Mutex::new(arcade_link::trayhost::TrayState::None),
             shortcut: Mutex::new(json!({ "mode": "off" })),
             ui_state: Mutex::new(json!({ "visible": false })),
-            first_frames: Mutex::new(FirstFrames::default()),
+            first_frames: Mutex::new(FirstFrameStats::new()),
             narrow: Mutex::new(Default::default()),
             root: Mutex::new(root_search::RootState::load(&paths.data)),
             paths,
@@ -375,6 +376,18 @@ impl Service {
 
     pub fn send(&self, m: UiMsg) {
         self.hub.send(m);
+    }
+
+    /// Find's global shortcut fired (the native hotkey, or `--toggle` from a desktop or Hyprland binding):
+    /// tells `app.event` subscribers (`shortcut.used`, Link 1.4) off the calling thread, so a slow peer
+    /// never delays the overlay. Nothing happens before Link has started or when no one subscribed.
+    pub fn shortcut_used(&self) {
+        crate::debug!("shortcut used: {}", link::SHORTCUT_ID);
+        if let Some(p) = self.presence() {
+            let _ = std::thread::Builder::new()
+                .name("find-event".into())
+                .spawn(move || p.publish_event(arcade_link::manifest::events::SHORTCUT_USED, json!({ "text": link::SHORTCUT_ID })));
+        }
     }
 
     pub fn set_shortcut_state(&self, v: Value) {
@@ -1167,6 +1180,8 @@ impl Service {
                 json!({ "ok": true })
             }
             Command::Toggle => {
+                // `--toggle` is what the desktop or Hyprland binding of Find's shortcut runs.
+                self.shortcut_used();
                 self.send(UiMsg::Toggle);
                 json!({ "ok": true })
             }
@@ -1381,35 +1396,6 @@ fn peer_actions(peer: &crate::ui::model::PeerRow) -> Vec<ActionItem> {
     items
 }
 
-/// The last 20 show-to-first-frame times in milliseconds (Link 1.4 PERF-3;
-/// the same numbers as `arcade_link::perf::FirstFrameStats`, which the pinned
-/// Link predates).
-#[derive(Debug, Default)]
-pub struct FirstFrames(std::collections::VecDeque<u32>);
-
-impl FirstFrames {
-    pub const WINDOW: usize = 20;
-
-    pub fn record(&mut self, ms: u32) {
-        if self.0.len() == Self::WINDOW {
-            self.0.pop_front();
-        }
-        self.0.push_back(ms);
-    }
-
-    /// Nearest rank: the `ceil(0.95 n)`-th smallest sample.
-    pub fn p95(&self) -> Option<u32> {
-        let mut v: Vec<u32> = self.0.iter().copied().collect();
-        v.sort_unstable();
-        let rank = (v.len() * 95).div_ceil(100).max(1);
-        v.get(rank - 1).copied()
-    }
-
-    pub fn to_json(&self) -> Value {
-        json!({ "last": self.0.back(), "p95": self.p95(), "samples": self.0.len() })
-    }
-}
-
 /// Encodes overlay rows for Link.
 pub fn selection_of(rows: &[Row]) -> Selection {
     link::selection(rows.iter().filter(|r| !r.missing).map(|r| Item { path: &r.path, is_dir: r.is_dir, link_type: r.link_type(), size: r.size }))
@@ -1579,9 +1565,9 @@ mod hub_tests {
     #[test]
     fn first_frame_stats_follow_the_link_vectors() {
         let v: Value = serde_json::from_str(include_str!("../tests/vectors/first-frame.json")).unwrap();
-        assert_eq!(v["window"].as_u64(), Some(FirstFrames::WINDOW as u64));
+        assert_eq!(v["window"].as_u64(), Some(arcade_link::perf::FIRST_FRAME_WINDOW as u64));
         for case in v["cases"].as_array().unwrap() {
-            let mut f = FirstFrames::default();
+            let mut f = FirstFrameStats::new();
             for s in case["samples"].as_array().unwrap() {
                 f.record(s.as_u64().unwrap() as u32);
             }
