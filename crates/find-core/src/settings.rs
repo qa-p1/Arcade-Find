@@ -130,6 +130,9 @@ pub struct Settings {
     /// On Hyprland, add the shortcut as a runtime key binding (never written to the config).
     pub hyprland_runtime_bind: bool,
     pub link: LinkSettings,
+    /// Find's own sound choices; a missing one follows "Sounds for all Arcade apps" (Link SPEC §8.8).
+    #[serde(skip_serializing_if = "SoundSetting::follows_suite")]
+    pub sound: SoundSetting,
 }
 
 impl Default for Settings {
@@ -153,7 +156,39 @@ impl Default for Settings {
             rows: Rows::default(),
             hyprland_runtime_bind: true,
             link: LinkSettings::default(),
+            sound: SoundSetting::default(),
         }
+    }
+}
+
+/// Find's Sounds rows: on or off, volume (0 to 100) and the frequent sounds. `None` follows the suite.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundSetting {
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient::flag")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient::volume")]
+    pub volume: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient::flag")]
+    pub frequent: Option<bool>,
+}
+
+impl SoundSetting {
+    pub fn follows_suite(&self) -> bool {
+        self == &SoundSetting::default()
+    }
+}
+
+/// A hand-edited sound choice that isn't valid follows the suite rather than failing the whole file.
+mod lenient {
+    use serde::{Deserialize, Deserializer};
+
+    pub fn flag<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+        Ok(serde_json::Value::deserialize(d)?.as_bool())
+    }
+
+    pub fn volume<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+        Ok(serde_json::Value::deserialize(d)?.as_i64().map(|v| v.clamp(0, 100) as u8))
     }
 }
 
@@ -275,6 +310,23 @@ fn keep_bad(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_choices_survive_and_bad_values_follow_the_suite() {
+        let dir = crate::test_dir("settings-sound");
+        let p = dir.join("settings.json");
+        let s = Settings::default();
+        s.save(&p).unwrap();
+        assert!(!std::fs::read_to_string(&p).unwrap().contains("sound"), "the suite default writes nothing");
+        let mut s = Settings::default();
+        s.sound = SoundSetting { enabled: Some(false), volume: Some(40), frequent: Some(true) };
+        s.save(&p).unwrap();
+        assert_eq!(Settings::load(&p).0.sound, s.sound);
+        std::fs::write(&p, r#"{"schema": 99, "sound": {"enabled": "loud", "volume": 400, "frequent": 1}}"#).unwrap();
+        let (s, note) = Settings::load(&p);
+        assert_eq!(note, LoadNote::Loaded, "a bad sound value doesn't fail the file");
+        assert_eq!(s.sound, SoundSetting { enabled: None, volume: Some(100), frequent: None });
+    }
 
     #[test]
     fn defaults_and_roundtrip() {

@@ -509,6 +509,8 @@ pub fn uninstall(environment: &Environment, paths: &AppPaths, silent: bool, remo
     // running copy or race a second resident launch.
     let _lock =
         stop_and_lock(paths, std::time::Duration::from_secs(15))?.ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Arcade Find is still running"))?;
+    // Find's events in the Windows Sound panel (nothing elsewhere).
+    let _ = arcade_link::sound::unregister(crate::identity::ID);
     #[cfg(windows)]
     {
         let Some(r) = environment.receipts().read(crate::identity::ID)? else { return Ok(false) };

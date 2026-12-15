@@ -1048,6 +1048,16 @@ impl Overlay {
         }
     }
 
+    /// Where the highlight is: the list row, the fallback row and the action row. A key that changes this moved
+    /// the highlight (Find's nav sound).
+    pub fn cursor(&self) -> (usize, Option<usize>, Option<usize>, Option<usize>) {
+        let action = match &self.mode {
+            Mode::Actions { sel, .. } => Some(*sel),
+            _ => None,
+        };
+        (self.sel, self.anchor, self.fallback_sel, action)
+    }
+
     fn move_sel(&mut self, delta: isize, extend: bool) {
         if self.rows.is_empty() {
             return;

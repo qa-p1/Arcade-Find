@@ -5,6 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Sounds (Arcade Link 1.5).** Find plays short sounds when its window opens, as you move through the results, when
+  a search stops matching anything (once, until something matches again), when a file opens, a path is copied or a
+  file is shown in its folder, and when Esc closes the window. Typing and results updating stay silent. Settings ›
+  General › Sounds has Sounds, Volume and Frequent sounds; each follows "Sounds for all Arcade apps" in Arcade Tools
+  until you change it, and your system's volume and mute still apply. Uninstall removes Find's entries from the
+  Windows Sound panel. Arcade Link is pinned to a commit until v1.5.0 is tagged.
+
 ## [1.2.0] - 2026-12-15
 
 ### Added

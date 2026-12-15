@@ -26,7 +26,7 @@ pub use root_search::forget_learning;
 use crate::instance::Command;
 use crate::link::{self, Item, PeerOffer, Selection};
 use crate::ui::model::{
-    ActionId, ActionItem, AppGlyph, Context, Effect, Fallback, Glyph, IndexState, Overlay, PeerAction, Preview, ResultsInfo, Row, ToastKind,
+    ActionId, ActionItem, AppGlyph, Context, Effect, Fallback, Glyph, IndexState, KeyEvent, Overlay, PeerAction, Preview, ResultsInfo, Row, ToastKind,
 };
 
 /// Results the overlay keeps per query (it scrolls beyond the visible rows).
@@ -261,6 +261,9 @@ pub struct Service {
     narrow: Mutex<find_core::search::Narrowing>,
     /// Root search: other apps' rows, aliases and their frecency.
     root: Mutex<root_search::RootState>,
+    /// Find's sounds (Link SPEC §8.8); the player starts on the first sound.
+    pub sounds: crate::sounds::Player,
+    moments: Mutex<crate::sounds::Moments>,
 }
 
 impl Service {
@@ -277,8 +280,11 @@ impl Service {
         let listener_hub = hub.clone();
         let engine = Engine::start(paths.index_file(), settings.clone(), Arc::new(move |ev| listener_hub.on_engine(ev)));
         let _ = hub.engine.set(Arc::downgrade(&engine));
+        let sounds = crate::sounds::Player::system(&settings.sound, paths.data.clone(), locations.clone());
         let svc = Arc::new(Service {
             activity: Mutex::new(std::collections::VecDeque::new()),
+            sounds,
+            moments: Mutex::new(Default::default()),
             locations,
             background,
             frecency: Mutex::new(Frecency::load(&paths.frecency_file())),
@@ -441,6 +447,7 @@ impl Service {
         let (s, _) = Settings::load(&self.paths.settings_file());
         *self.settings.write().unwrap_or_else(|e| e.into_inner()) = s.clone();
         self.engine.set_settings(s.clone());
+        self.sounds.set(&s.sound);
         if let Some(p) = self.presence() {
             p.update_document(link::document(&s, &self.paths));
         }
@@ -770,6 +777,18 @@ impl Service {
         let _ = std::thread::Builder::new().name(name.into()).spawn(move || f(&me));
     }
 
+    /// A copy worked: its toast and its sound.
+    fn copied(&self, text: impl Into<String>, kind: ToastKind) {
+        crate::sounds::copied(&self.sounds);
+        self.toast(text, kind);
+    }
+
+    /// Applies a key to the overlay, with its sounds (arrows that move the highlight, Esc that closes).
+    pub fn key(&self, o: &mut Overlay, ev: &KeyEvent) -> Vec<Effect> {
+        let mut m = self.moments.lock().unwrap_or_else(|e| e.into_inner());
+        m.key(&self.sounds, o, ev, self)
+    }
+
     fn toast(&self, text: impl Into<String>, kind: ToastKind) {
         if crate::notifications::should_notify(self.settings().notifications, self.hub.visible.load(Ordering::Relaxed), kind == ToastKind::Error) {
             crate::notifications::attention();
@@ -791,10 +810,15 @@ impl Service {
             Effect::Open(rows) => {
                 out.hide = true;
                 self.worker("find-open", move |s| {
+                    let mut opened = false;
                     for r in &rows {
-                        if let Err(e) = crate::os::open(&r.path) {
-                            s.toast(e, ToastKind::Error);
+                        match crate::os::open(&r.path) {
+                            Ok(()) => opened = true,
+                            Err(e) => s.toast(e, ToastKind::Error),
                         }
+                    }
+                    if opened {
+                        crate::sounds::launched(&s.sounds);
                     }
                     s.record(&rows);
                 });
@@ -802,8 +826,9 @@ impl Service {
             Effect::Reveal(row) => {
                 out.hide = true;
                 self.worker("find-reveal", move |s| {
-                    if let Err(e) = crate::os::reveal(&row.path) {
-                        s.toast(e, ToastKind::Error);
+                    match crate::os::reveal(&row.path) {
+                        Ok(()) => crate::sounds::revealed(&s.sounds),
+                        Err(e) => s.toast(e, ToastKind::Error),
                     }
                     s.record(std::slice::from_ref(&row));
                 });
@@ -812,7 +837,7 @@ impl Service {
                 let text = rows.iter().map(|r| r.path.to_string_lossy()).collect::<Vec<_>>().join("\n");
                 let n = rows.len();
                 self.worker("find-copy", move |s| match crate::os::copy_text(text) {
-                    Ok(()) => s.toast(
+                    Ok(()) => s.copied(
                         if n == 1 { "Copied".to_string() } else { format!("Copied {} paths", arcade_link::design::format::format_count(n as i64)) },
                         ToastKind::Copied,
                     ),
@@ -823,7 +848,7 @@ impl Service {
                 let paths: Vec<PathBuf> = rows.iter().map(|r| r.path.clone()).collect();
                 let n = paths.len();
                 self.worker("find-copy", move |s| match crate::os::copy_files(paths) {
-                    Ok(()) => s.toast(
+                    Ok(()) => s.copied(
                         if n == 1 { "Copied".to_string() } else { format!("Copied {} paths", arcade_link::design::format::format_count(n as i64)) },
                         ToastKind::Copied,
                     ),
@@ -831,7 +856,7 @@ impl Service {
                 });
             }
             Effect::CopyText(t) => self.worker("find-copy", move |s| match crate::os::copy_text(t) {
-                Ok(()) => s.toast("Copied", ToastKind::Copied),
+                Ok(()) => s.copied("Copied", ToastKind::Copied),
                 Err(e) => s.toast(e, ToastKind::Error),
             }),
             Effect::Rename { row, new_name } => self.worker("find-rename", move |s| match crate::os::rename_noreplace(&row.path, &new_name) {
@@ -1089,6 +1114,9 @@ impl Service {
         match msg {
             UiMsg::Show { query, reveal } => {
                 out.show = true;
+                if !o.visible {
+                    self.moments.lock().unwrap_or_else(|e| e.into_inner()).shown(&self.sounds);
+                }
                 for e in o.show(query.as_deref(), reveal) {
                     out.merge(self.effect(o, e));
                 }
@@ -1098,13 +1126,14 @@ impl Service {
                     out.hide = true;
                 } else {
                     out.show = true;
+                    self.moments.lock().unwrap_or_else(|e| e.into_inner()).shown(&self.sounds);
                     for e in o.show(None, None) {
                         out.merge(self.effect(o, e));
                     }
                 }
             }
             UiMsg::Hide => out.hide = true,
-            UiMsg::Results { seq, rows, info } => out.redraw = o.set_results(seq, rows, info),
+            UiMsg::Results { seq, rows, info } => out.redraw = self.moments.lock().unwrap_or_else(|e| e.into_inner()).results(&self.sounds, o, seq, rows, info),
             UiMsg::PeerResults { seq, rows } => out.redraw = o.set_peer_results(seq, rows),
             UiMsg::Preview(p) => out.redraw = o.set_preview(p),
             UiMsg::Status(s) => o.index = s,

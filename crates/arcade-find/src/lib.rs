@@ -35,6 +35,7 @@ pub mod service;
 pub mod session;
 pub mod settings_ui;
 pub mod snapshot;
+pub mod sounds;
 pub mod theme;
 pub mod tray;
 pub mod ui;

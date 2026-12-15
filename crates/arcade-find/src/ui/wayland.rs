@@ -456,7 +456,7 @@ impl Wl {
         }
         let ev = super::keys::from_keysym(event.keysym, event.utf8.as_deref(), self.mods);
         let svc = self.svc.clone();
-        let effects = self.overlay.key(&ev, &*svc);
+        let effects = svc.key(&mut self.overlay, &ev);
         self.effects(effects);
     }
 
