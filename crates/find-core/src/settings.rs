@@ -9,8 +9,14 @@ use crate::paths::{expand_tilde, write_atomic};
 
 pub const SCHEMA: u32 = 1;
 
-/// The default global shortcut (no clash with Box, Look, Lens, Clipboard or Wheel).
+/// The default global shortcut for new installs (no clash with Box, Look,
+/// Lens, Clipboard or Wheel). macOS uses the Option+Command family (Link 1.4
+/// SPEC §8.5): Control+Option combinations collide with system and editor
+/// keys there. Existing settings keep the shortcut they have.
+#[cfg(not(target_os = "macos"))]
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+F";
+#[cfg(target_os = "macos")]
+pub const DEFAULT_SHORTCUT: &str = "Alt+Super+F";
 
 pub fn default_exclude_names() -> Vec<String> {
     [".git", "node_modules", "target", ".cache", "__pycache__", ".venv", ".snapshots"].iter().map(|s| s.to_string()).collect()
@@ -79,11 +85,14 @@ pub struct LinkSettings {
     pub enabled: bool,
     /// Peers switched off in this app ("Use with Arcade Find" off).
     pub disabled_peers: Vec<String>,
+    /// Show other Arcade apps' rows (apps, tools, clips) under file results
+    /// (Link 1.4 search providers). Off: Find shows only files, as before.
+    pub search_apps: bool,
 }
 
 impl Default for LinkSettings {
     fn default() -> Self {
-        LinkSettings { enabled: true, disabled_peers: Vec::new() }
+        LinkSettings { enabled: true, disabled_peers: Vec::new(), search_apps: true }
     }
 }
 
@@ -106,6 +115,8 @@ pub struct Settings {
     pub notifications: bool,
     /// The welcome flow can be opened again from Settings > General.
     pub welcome_complete: bool,
+    /// The minor version whose "What's new" card was dismissed ("1.2"); empty before any.
+    pub whats_new_seen: String,
     pub shortcut: String,
     /// `None` until decided (first run); then the user's choice.
     pub start_at_login: Option<bool>,
@@ -133,6 +144,7 @@ impl Default for Settings {
             theme: Theme::System,
             notifications: true,
             welcome_complete: false,
+            whats_new_seen: String::new(),
             shortcut: DEFAULT_SHORTCUT.into(),
             start_at_login: None,
             rescan_hours: 6,
@@ -197,9 +209,9 @@ impl Settings {
         self.rows.stretch = self.rows.stretch.clamp(self.rows.visible, 30);
         self.roots.retain(|r| !r.trim().is_empty());
         self.roots.dedup();
-        if self.shortcut.trim().is_empty() {
-            self.shortcut = DEFAULT_SHORTCUT.into();
-        }
+        // An empty shortcut is "none" (Link 1.4: another app took it with app.shortcuts.set ""); it stays off
+        // until the user records a new one, so the chord doesn't come back and clash after a restart.
+        self.shortcut = self.shortcut.trim().to_string();
     }
 
     /// Absolute root folders, with nested and duplicate roots removed.
@@ -270,7 +282,7 @@ mod tests {
         let p = dir.join("settings.json");
         let (s, note) = Settings::load(&p);
         assert_eq!(note, LoadNote::Fresh);
-        assert_eq!(s.shortcut, "Ctrl+Alt+F");
+        assert_eq!(s.shortcut, DEFAULT_SHORTCUT);
         assert!(s.exclude_names.contains(&".snapshots".to_string()));
         let mut s2 = s.clone();
         s2.show_hidden = true;
@@ -278,6 +290,10 @@ mod tests {
         let (s3, note) = Settings::load(&p);
         assert_eq!(note, LoadNote::Loaded);
         assert!(s3.show_hidden);
+        let mut none = s3.clone();
+        none.shortcut = String::new();
+        none.save(&p).unwrap();
+        assert_eq!(Settings::load(&p).0.shortcut, "", "a cleared shortcut stays cleared");
         std::fs::remove_dir_all(dir).ok();
     }
 

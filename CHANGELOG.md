@@ -5,6 +5,63 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
+### Added
+
+- **Other Arcade apps in your results.** When Arcade Link is on, apps that offer search rows (Control's apps, Box's
+  tools, Clipboard's clips, Shelf's items) show under your files in their own sections, and an exact match of an
+  app's row comes first. Apps that keep a list are matched at once; running apps that answer live get 120 ms and are
+  otherwise left out, so typing never waits. Enter runs the row's main action in the app that owns it (starting it in
+  the background when needed); Ctrl+K lists all of its actions, including those of other apps with the same thing.
+  Turn it off in Settings › Connected apps › Show other apps in results.
+- **Aliases.** Ctrl+K › Assign alias gives a file or another app's row a short word; typing that word puts it first.
+- **Learns what you pick.** Other apps' rows you run rank higher (a 14-day half-life). It stays on this device;
+  Settings › Connected apps › What Find learned › Forget clears it and your aliases.
+- **Preview pane.** Space (or Right at the end of the query) opens a pane under the search with the file's facts and
+  first lines, and Arcade Look's thumbnail, details and excerpt when Look is running. Enter opens Look's full
+  preview; Space, Left or Esc closes the pane.
+- **Troubleshooting menu.** The tray menu groups Restart Arcade Find and About Arcade Find under Troubleshooting.
+- **What's new** at the top of Settings after an update, once per version; a new install skips it.
+- `--status` and Link's `app.status` report `firstFrameMs` as `{last, p95, samples}` over the last 20 shows (PERF-3).
+- **Find says when its shortcut is used (Link 1.4).** Pressing Find's shortcut, or a desktop or Hyprland binding that
+  runs `arcade-find --toggle`, sends `shortcut.used` to apps that listen (Tools' first-run tour confirms the key with
+  it). The manifest lists the event.
+- **No dead ends.** When nothing matches, the list offers the next moves instead of "No matches": **Search inside
+  files for “…”** (selected first, so Enter works as before), **Run a Box tool on “…”** when Arcade Box is installed
+  (it opens Box with your text, through Arcade Link), and **Search the web for “…”**, which opens DuckDuckGo in your
+  browser only when you pick it. The web row is never selected for you and isn't offered for queries that look like
+  a path, a filter, an email address, a key or token, a long number or a password. Up and Down choose; a click
+  selects and a double-click runs, as with results. Screen readers hear each one as a list option.
+- **Open motion.** The search's content fades in and settles from 97 % to full size over 160 ms (Arcade's shared
+  ease-out curve) when it opens. The window appears and takes your typing at once; the motion is drawn on top of
+  normal frames. Closing stays instant, and moving the selection or typing is never animated. It follows the
+  desktop's reduced-motion setting (Windows "Animation effects", macOS "Reduce motion", GNOME "Animations") and
+  `ARCADE_REDUCED_MOTION=1`, and on Hyprland it is left to the compositor unless Hyprland's animations are off, so
+  the panel never animates twice.
+- `--status` reports `firstFrameMs`, the time from the last show request to its first frame on screen, and the
+  fallback rows on show.
+
+### Changed
+
+- The overlay's open motion and its first-frame timing use Arcade Link's motion tokens, easing and PERF-3 statistics
+  instead of Find's own copies (same values).
+- **Picking a shortcut works like the other Arcade apps (Link 1.4).** The recorder hears any chord, including one
+  another program holds, and says who has it: another Arcade app (**Take it from <App>**), Windows or macOS
+  (**Use anyway** where the system still hands it out) or a program holding it right now (**Choose another**).
+  Another app's "Take it from Find" clears Find's shortcut, and it stays cleared after a restart instead of coming
+  back as Ctrl+Alt+F.
+- Result rows are 56 px with 15 px names and 14 px folders, dates and sizes; action rows and the details pane use the
+  same sizes, so overlay text is never under 14 px.
+- New installs on macOS open Find with Option+Command+F (the Arcade macOS shortcut family). Existing settings keep
+  their shortcut.
+- Result rows show their folder at body size (13 px, was 12 px) so the second line reads at arm's length.
+
+### Fixed
+
+- Settings › Shortcuts updates the line under Open Arcade Find right after you record a key; it used to keep
+  saying "No shortcut" next to the new key until you changed page.
+
 ## [1.1.2] - 2026-12-11
 
 ### Fixed

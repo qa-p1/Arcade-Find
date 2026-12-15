@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "app": "arcade.find",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "groups": [
     {
       "title": "Global",

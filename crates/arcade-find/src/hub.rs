@@ -31,11 +31,12 @@ impl Service {
         if id != "show" {
             return Err(LinkError::denied("unknown shortcut id"));
         }
-        let key = hotkey::validate(input)?;
+        // Link 1.4: an empty accelerator clears the binding ("Take it from Find" in another app).
+        let key = if input.trim().is_empty() { String::new() } else { hotkey::validate(input)? };
         let _change = self.settings_changes.lock().unwrap_or_else(|e| e.into_inner());
         let old = self.settings();
         let state = hotkey::set_live(self, &key)?;
-        let result = hotkey::result(&state)?;
+        let result = if key.is_empty() { hotkey::cleared() } else { hotkey::result(&state)? };
         let mut new = old.clone();
         new.shortcut = key;
         if let Err(e) = new.save(&self.paths.settings_file()) {

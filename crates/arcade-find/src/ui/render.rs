@@ -6,7 +6,7 @@ use arcade_link::design::{icon as kit_icon, radius, size, text as kit, PathOp, T
 use resvg::tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
 
 use super::icons::Icons;
-use super::model::{metrics as m, ActionItem, Entry, Mode, Overlay, Row, ToastKind};
+use super::model::{metrics as m, ActionItem, AppGlyph, Entry, Fallback, Glyph, Mode, Overlay, Preview, Row, ToastKind};
 use super::text::{Style, Text};
 use crate::theme::{Palette, Rgba};
 
@@ -21,6 +21,21 @@ pub struct Renderer {
     pub shadow: f32,
     shadow_cache: Option<((u32, u32, bool), Pixmap)>,
 }
+
+/// A provider's item kind as a word ("app" -> "App", "shelf-item" -> "Shelf item").
+fn peer_kind(kind: &str) -> String {
+    let t = kind.replace('-', " ");
+    let mut c = t.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
+/// Link 1.4's overlay type (`type.overlay`, `type.overlay-sub`): overlay
+/// content is at least 14 px (ARCADE_APP UI-7). The pinned kit predates them.
+const OVERLAY: TypeStyle = TypeStyle { size: 15.0, line: 20.0, weight: 400, tracking: 0.0 };
+const OVERLAY_SUB: TypeStyle = TypeStyle { size: 14.0, line: 18.0, weight: 400, tracking: 0.0 };
 
 /// A type-scale entry at `s`, in `color` (`weight` overrides the token's).
 fn style(t: TypeStyle, weight: u16, color: Rgba, s: f32) -> Style {
@@ -132,9 +147,27 @@ pub fn hints(o: &Overlay, previews: bool) -> Vec<(&'static [&'static str], &'sta
         Mode::Actions { .. } => vec![(&["Enter"], "Run"), (&["Esc"], "Back")],
         Mode::Rename { .. } => vec![(&["Enter"], "Rename"), (&["Esc"], "Cancel")],
         Mode::ConfirmTrash { .. } => vec![(&["Enter"], "Move to Trash"), (&["Esc"], "Keep")],
+        Mode::Details { row } if row.is_peer() => vec![(&["Enter"], "Run"), (&["Esc"], "Back")],
         Mode::Details { .. } => vec![(&["Enter"], primary), (&["Esc"], "Back")],
-        Mode::Results if o.rows.is_empty() && o.offers_content_search() => vec![(&["Enter"], "Search inside files"), (&["Esc"], escape)],
-        Mode::Results if o.rows.is_empty() => vec![(&["Esc"], escape)],
+        Mode::Alias { .. } => vec![(&["Enter"], "Save alias"), (&["Esc"], "Cancel")],
+        Mode::Results if o.rows.is_empty() => {
+            let list = o.fallbacks();
+            let enter = match o.selected_fallback().and_then(|i| list.get(i)) {
+                Some(Fallback::Contents) => Some("Search inside files"),
+                Some(Fallback::Peer { .. }) => Some("Run"),
+                Some(Fallback::Web) => Some("Search the web"),
+                None => None,
+            };
+            let mut hints: Vec<(&'static [&'static str], &'static str)> = Vec::new();
+            if let Some(label) = enter {
+                hints.push((&["Enter"], label));
+            }
+            if list.len() > 1 {
+                hints.push((&["↑", "↓"], "Choose"));
+            }
+            hints.push((&["Esc"], escape));
+            hints
+        }
         Mode::Results => vec![(&["Enter"], primary), (&["Ctrl", "Enter"], "Show in folder"), (&["Tab"], "Actions"), (&["Esc"], escape)],
     }
 }
@@ -220,7 +253,12 @@ impl Renderer {
             let top = m::LIST_TOP * s;
             match &o.mode {
                 Mode::Actions { items, sel, scroll, filter, .. } => self.actions(&mut pm, o, items, *sel, *scroll, &filter.text, top, p, s),
-                Mode::Details { row } => self.details(&mut pm, row, top, p, s, now),
+                Mode::Details { row } if row.is_peer() => self.peer_details(&mut pm, row, top, p, s),
+                Mode::Details { row } => self.details(&mut pm, row, o.preview.as_ref(), top, p, s, now),
+                Mode::Alias { row, .. } => {
+                    self.selection(&mut pm, top, p.selection, true, p, s);
+                    self.row(&mut pm, o, usize::MAX, row, top, false, p, s, now);
+                }
                 _ => self.rows(&mut pm, o, top, p, s, now),
             }
         }
@@ -350,7 +388,7 @@ impl Renderer {
         let (field, placeholder) = match &o.mode {
             Mode::Actions { filter, targets, .. } => {
                 let label = if targets.len() == 1 { targets[0].name.clone() } else { format!("{} items", targets.len()) };
-                let st = style(kit::BODY, 500, p.text, s);
+                let st = style(OVERLAY_SUB, 500, p.text, s);
                 let label = self.text.fit_end(&label, st, 220.0 * s).0;
                 let tw = self.text.width(&label, st);
                 let ch = size::CONTROL_SM * s;
@@ -360,12 +398,26 @@ impl Renderer {
                 x += tw + 28.0 * s;
                 (filter, "Search actions")
             }
+            // Alias mode: "Alias" over the row's name, then the alias field.
+            Mode::Alias { row, input } => {
+                let name = row.peer.as_ref().map_or(row.name.as_str(), |p| p.item.title.as_str());
+                let label = format!("Alias for {name}");
+                let st = style(OVERLAY_SUB, 500, p.text, s);
+                let label = self.text.fit_end(&label, st, 220.0 * s).0;
+                let tw = self.text.width(&label, st);
+                let ch = size::CONTROL_SM * s;
+                fill_round(pm, x - 4.0 * s, mid - ch / 2.0, tw + 20.0 * s, ch, radius::SM * s, p.chip);
+                let lh = self.text.line(&label, st, &[]).height;
+                self.text.draw(pm, &label, st, &[], x + 6.0 * s, mid - lh / 2.0, (0, 0, pm.width() as i32, pm.height() as i32));
+                x += tw + 28.0 * s;
+                (input, "A short word that finds it first")
+            }
             _ => (&o.input, "Search files and folders"),
         };
         let clip = (x as i32, 0, (right_edge - 4.0 * s) as i32, (m::BAR * s) as i32);
         let avail = right_edge - x - 8.0 * s;
         let caret_h = 22.0 * s;
-        let preedit = if matches!(o.mode, Mode::Results | Mode::Actions { .. }) { o.preedit.as_str() } else { "" };
+        let preedit = if matches!(o.mode, Mode::Results | Mode::Actions { .. } | Mode::Alias { .. }) { o.preedit.as_str() } else { "" };
         if field.text.is_empty() && preedit.is_empty() {
             let ph = Style { color: p.muted, ..field_st };
             let lh = self.text.line(placeholder, ph, &[]).height;
@@ -398,14 +450,65 @@ impl Renderer {
         }
     }
 
+    /// Nothing matched: a "No matching files" label over the next moves
+    /// (search inside files, a Box tool, the web), never a dead end.
+    fn fallbacks(&mut self, pm: &mut Pixmap, o: &Overlay, list: &[Fallback], top: f32, p: &Palette, s: f32) {
+        let w = m::WIDTH * s;
+        let rh = m::ROW * s;
+        let full = (0, 0, pm.width() as i32, pm.height() as i32);
+        let query = o.input.text.as_str();
+        let selected = o.selected_fallback();
+        for (y, entry) in o.layout() {
+            let y = top + y * s;
+            let i = match entry {
+                Entry::Section(label) => {
+                    self.section(pm, label, y, p, s);
+                    continue;
+                }
+                Entry::Fallback(i) => i,
+                Entry::Row(_) => continue,
+            };
+            let Some(f) = list.get(i) else { continue };
+            if selected == Some(i) {
+                self.selection(pm, y, p.selection, true, p, s);
+            }
+            let gs = size::ICON * s;
+            let gx = 24.0 * s;
+            match f {
+                Fallback::Peer { action, .. } => {
+                    if let Some(img) = self.icons.glyph(Glyph::App(AppGlyph::of(&action.app)), gs.round() as u32, p.muted) {
+                        let img = img.clone();
+                        blit(pm, &img, gx, y + (rh - gs) / 2.0);
+                    }
+                }
+                Fallback::Contents => icon(pm, "document", gx + gs / 2.0, y + rh / 2.0, gs, p.muted, s),
+                Fallback::Web => icon(pm, "globe", gx + gs / 2.0, y + rh / 2.0, gs, p.muted, s),
+            }
+            let tx = 58.0 * s;
+            let max = w - tx - 24.0 * s;
+            let title = if *f == Fallback::Web { format!("{} ↗", f.title(query)) } else { f.title(query) };
+            let st = style(OVERLAY, 500, p.text, s);
+            let t = self.text.fit_end(&title, st, max).0;
+            self.text.draw(pm, &t, st, &[], tx, y + 6.0 * s, full);
+            let ds = style(OVERLAY_SUB, 400, p.muted, s);
+            let d = self.text.fit_end(&f.detail(), ds, max).0;
+            self.text.draw(pm, &d, ds, &[], tx, y + 27.0 * s, full);
+        }
+    }
+
     /// The single-line state shown when the list has no rows.
     fn empty(&mut self, pm: &mut Pixmap, o: &Overlay, top: f32, p: &Palette, s: f32) {
         use arcade_link::design::format::format_count;
+        let list = o.fallbacks();
+        if !list.is_empty() {
+            self.fallbacks(pm, o, &list, top, p, s);
+            return;
+        }
         let w = m::WIDTH * s;
         let rh = m::ROW * s;
         let full = (0, 0, pm.width() as i32, pm.height() as i32);
         let x = 20.0 * s;
-        let line = style(kit::HEADING, 400, p.muted, s);
+        let line = style(OVERLAY, 400, p.muted, s);
         if let Some(err) = &o.index.error {
             // A danger notice with the way to Settings.
             let (nx, ny, nw, nh) = (8.0 * s, top + 6.0 * s, w - 16.0 * s, rh - 12.0 * s);
@@ -413,7 +516,7 @@ impl Renderer {
             stroke_round(pm, nx, ny, nw, nh, radius::MD * s, p.border.mix(p.danger, 0.35), s);
             icon(pm, "alert", nx + 14.0 * s + size::ICON * s / 2.0, ny + nh / 2.0, size::ICON * s, p.danger, s);
             let label = "Open settings";
-            let st = style(kit::CONTROL, 500, p.text, s);
+            let st = style(OVERLAY_SUB, 500, p.text, s);
             let lw = self.text.width(label, st);
             let cw = self.key_chips_width(&["Ctrl", ","], p, s);
             let right = nx + nw - 14.0 * s;
@@ -451,16 +554,7 @@ impl Renderer {
         };
         let msg = self.text.fit_end(&msg, line, w - 2.0 * x).0;
         let lh = self.text.line(&msg, line, &[]).height;
-        if o.offers_content_search() {
-            self.text.draw(pm, &msg, line, &[], x, top + 6.0 * s, full);
-            let cy = top + 38.0 * s;
-            let cw = self.key_chip(pm, "/", x, cy, p, s);
-            let st = style(kit::SMALL, 400, p.muted, s);
-            let hl = self.text.line("Search inside files", st, &[]).height;
-            self.text.draw(pm, "Search inside files", st, &[], x + cw + 6.0 * s, cy - hl / 2.0, full);
-        } else {
-            self.text.draw(pm, &msg, line, &[], x, top + (rh - lh) / 2.0, full);
-        }
+        self.text.draw(pm, &msg, line, &[], x, top + (rh - lh) / 2.0, full);
     }
 
     fn section(&mut self, pm: &mut Pixmap, label: &str, y: f32, p: &Palette, s: f32) {
@@ -507,6 +601,8 @@ impl Renderer {
                     }
                     self.row(pm, o, i, &o.rows[i], y, multi && o.is_selected(i), p, s, now);
                 }
+                // Fallback rows only exist with no results, which `empty` draws above.
+                Entry::Fallback(_) => {}
             }
         }
         self.scrollbar(pm, o.rows.len(), o.visible_rows(), o.scroll, top, o.list_height() * s, p, s);
@@ -520,8 +616,14 @@ impl Renderer {
         let full = (0, 0, pm.width() as i32, pm.height() as i32);
         let isz = (size::TILE_SM * s).round() as u32;
         let (ix, iy) = (18.0 * s, y + (rh - isz as f32) / 2.0);
-        if let Some(icon) = self.icons.kind(r.kind, r.is_symlink, isz, p) {
-            let icon = icon.clone();
+        let picture = match &r.peer {
+            Some(peer) => peer.icon.as_ref().map(|i| (*i.0).clone()).or_else(|| {
+                let g = Glyph::App(AppGlyph::for_id(&peer.app).unwrap_or(AppGlyph::Other));
+                self.icons.glyph(g, isz, p.muted).cloned()
+            }),
+            None => self.icons.kind(r.kind, r.is_symlink, isz, p).cloned(),
+        };
+        if let Some(icon) = picture {
             blit(pm, &icon, ix, iy);
         }
         if checked {
@@ -535,8 +637,8 @@ impl Renderer {
         let tx = 58.0 * s;
         let meta_w = 112.0 * s;
         let text_w = w - tx - meta_w - 22.0 * s;
-        let name_st = style(kit::HEADING, 500, if r.missing { p.muted } else { p.text }, s);
-        let sub_st = style(kit::SMALL, 400, p.muted, s);
+        let name_st = style(OVERLAY, 500, if r.missing { p.muted } else { p.text }, s);
+        let sub_st = style(OVERLAY_SUB, 400, p.muted, s);
         let confirm = matches!(&o.mode, Mode::ConfirmTrash { targets } if targets.iter().any(|t| t.path == r.path));
         // Name (or the rename field).
         if let Mode::Rename { row, input } = &o.mode {
@@ -565,9 +667,11 @@ impl Renderer {
         let (name, cut) = self.text.fit_end(&r.name, name_st, if confirm { text_w - 60.0 * s } else { text_w - 4.0 * s });
         let spans: Vec<(usize, usize, Rgba, u16)> = r.highlights.iter().filter(|(a, _)| *a < cut).map(|&(a, b)| (a, b.min(cut), p.highlight, 600)).collect();
         let name_clip = (0, 0, (tx + text_w) as i32, pm.height() as i32);
-        self.text.draw(pm, &name, name_st, &spans, tx, y + 7.0 * s, name_clip);
-        let parent = self.text.fit_middle(&r.parent, sub_st, text_w);
-        self.text.draw(pm, &parent, sub_st, &[], tx, y + 28.0 * s, full);
+        self.text.draw(pm, &name, name_st, &spans, tx, y + 6.0 * s, name_clip);
+        // The folder reads at arm's length too: body size, not small print.
+        let folder_st = style(OVERLAY_SUB, 400, p.muted, s);
+        let parent = self.text.fit_middle(&r.parent, folder_st, text_w);
+        self.text.draw(pm, &parent, folder_st, &[], tx, y + 27.0 * s, full);
         let right = w - 20.0 * s;
         if confirm {
             let n = match &o.mode {
@@ -575,7 +679,7 @@ impl Renderer {
                 _ => 1,
             };
             let msg = if n == 1 { "Move to Trash?".to_string() } else { format!("Move {n} items to Trash?") };
-            let st = style(kit::BODY, 500, p.danger, s);
+            let st = style(OVERLAY_SUB, 500, p.danger, s);
             let tw = self.text.width(&msg, st);
             let cw = self.key_chips_width(&["Enter"], p, s);
             let ph = size::CONTROL_SM * s;
@@ -586,8 +690,17 @@ impl Renderer {
             self.key_chip(pm, "Enter", right - cw - 6.0 * s, y + rh / 2.0, p, s);
             return;
         }
+        let meta = style(OVERLAY_SUB, 400, p.muted, s);
+        // Another app's row: the app over the item's kind.
+        if let Some(peer) = &r.peer {
+            let kind = peer_kind(&peer.item.kind);
+            let tw = self.text.width(&peer.app_name, meta);
+            self.text.draw(pm, &peer.app_name, meta, &[], right - tw, y + 8.0 * s, full);
+            let bw = self.text.width(&kind, meta);
+            self.text.draw(pm, &kind, meta, &[], right - bw, y + 28.0 * s, full);
+            return;
+        }
         // Right column: date over size.
-        let meta = style(kit::SMALL, 400, p.muted, s);
         let top_line = if r.missing { "Missing".to_string() } else { self.relative(r.mtime, now) };
         let bottom = if r.is_dir {
             if r.is_symlink {
@@ -614,7 +727,7 @@ impl Renderer {
         let rh = m::ROW * s;
         let full = (0, 0, pm.width() as i32, pm.height() as i32);
         if items.is_empty() {
-            let st = style(kit::HEADING, 400, p.muted, s);
+            let st = style(OVERLAY, 400, p.muted, s);
             let msg = format!("Nothing matches \u{201c}{}\u{201d}", filter.trim());
             let msg = self.text.fit_end(&msg, st, w - 40.0 * s).0;
             let lh = self.text.line(&msg, st, &[]).height;
@@ -661,7 +774,7 @@ impl Renderer {
                 ),
             }
             let title = if a.outbound { format!("{} ↗", a.title) } else { a.title.clone() };
-            let st = style(kit::HEADING, 500, color, s);
+            let st = style(OVERLAY, 500, color, s);
             let keys: Vec<&str> = a.hint.as_deref().map(|h| h.split('+').collect()).unwrap_or_default();
             let hint_w = if keys.is_empty() { 0.0 } else { self.key_chips_width(&keys, p, s) + 16.0 * s };
             let tx = 58.0 * s;
@@ -670,7 +783,7 @@ impl Renderer {
                 Some(d) => {
                     let t = self.text.fit_end(&title, st, max).0;
                     self.text.draw(pm, &t, st, &[], tx, y + 7.0 * s, full);
-                    let ds = style(kit::SMALL, 400, p.muted, s);
+                    let ds = style(OVERLAY_SUB, 400, p.muted, s);
                     let d = self.text.fit_end(d, ds, max).0;
                     self.text.draw(pm, &d, ds, &[], tx, y + 28.0 * s, full);
                 }
@@ -688,40 +801,126 @@ impl Renderer {
         self.scrollbar(pm, items.len(), o.visible_rows(), scroll, top, o.list_height() * s, p, s);
     }
 
-    fn details(&mut self, pm: &mut Pixmap, r: &Row, top: f32, p: &Palette, s: f32, now: i64) {
+    /// The preview pane (Space or Right on a file): Look's thumbnail or the
+    /// kind icon, the name, four facts (Look's first, then Find's), then the
+    /// first lines of a text file.
+    #[allow(clippy::too_many_arguments)]
+    fn details(&mut self, pm: &mut Pixmap, r: &Row, preview: Option<&Preview>, top: f32, p: &Palette, s: f32, now: i64) {
         use arcade_link::design::format::{format_count, format_size};
         let w = m::WIDTH * s;
         let full = (0, 0, pm.width() as i32, pm.height() as i32);
+        let bottom = top + (m::PREVIEW_ROWS as f32 * m::ROW - 8.0) * s;
+        let preview = preview.filter(|v| v.path == r.path);
+        // Left column: Look's thumbnail (fitted into 120 px) or the kind icon.
+        let col = 120.0 * s;
+        let mut tx = 88.0 * s;
+        if let Some(thumb) = preview.and_then(|v| v.thumb.as_ref()) {
+            let t = &thumb.0;
+            let k = (col / t.width().max(1) as f32).min(col / t.height().max(1) as f32).min(s.max(1.0));
+            let (tw, th) = (t.width() as f32 * k, t.height() as f32 * k);
+            let (x0, y0) = (20.0 * s + (col - tw) / 2.0, top + 12.0 * s + (col - th) / 2.0);
+            pm.draw_pixmap(0, 0, (**t).as_ref(), &PixmapPaint::default(), Transform::from_row(k, 0.0, 0.0, k, x0, y0), None);
+            tx = 20.0 * s + col + 16.0 * s;
+        } else {
+            let isz = (size::TILE_LG * s).round() as u32;
+            if let Some(icon) = self.icons.kind(r.kind, r.is_symlink, isz, p) {
+                let icon = icon.clone();
+                blit(pm, &icon, 20.0 * s, top + 12.0 * s);
+            }
+        }
+        let maxw = w - tx - 24.0 * s;
+        let name_st = style(kit::TITLE_SM, 600, p.text, s);
+        let title = preview.and_then(|v| v.title.as_deref()).unwrap_or(&r.name);
+        let name = self.text.fit_end(title, name_st, maxw).0;
+        self.text.draw(pm, &name, name_st, &[], tx, top + 12.0 * s, full);
+        let lab = style(OVERLAY_SUB, 400, p.muted, s);
+        let val = style(OVERLAY_SUB, 400, p.text, s);
+        let kind = if r.is_symlink { format!("{} (link)", r.kind.label()) } else { r.kind.label().to_string() };
+        let size = if r.is_dir {
+            "\u{2014}".to_string()
+        } else {
+            r.size.map(|b| format!("{} ({} bytes)", format_size(b), format_count(b.min(i64::MAX as u64) as i64))).unwrap_or_default()
+        };
+        let modified = if r.mtime > 0 {
+            format!("{} \u{b7} {}", arcade_link::design::format::format_datetime(r.mtime, self.utc_offset), self.relative(r.mtime, now))
+        } else {
+            String::new()
+        };
+        let mut facts: Vec<(String, String)> = preview.map(|v| v.details.clone()).unwrap_or_default();
+        for (l, v) in [("Kind", kind), ("Size", size), ("Modified", modified), ("Where", r.parent.clone())] {
+            let taken = facts.iter().any(|(fl, _)| fl == l || (l == "Kind" && fl == "Type"));
+            if !taken && !v.is_empty() {
+                facts.push((l.to_string(), v));
+            }
+        }
+        let mut y = top + 44.0 * s;
+        for (l, v) in facts.iter().take(4) {
+            let l = self.text.fit_end(l, lab, 84.0 * s).0;
+            self.text.draw(pm, &l, lab, &[], tx, y + 1.0 * s, full);
+            let v = self.text.fit_middle(v, val, maxw - 92.0 * s);
+            self.text.draw(pm, &v, val, &[], tx + 92.0 * s, y, full);
+            y += 26.0 * s;
+        }
+        // The first lines: Look's excerpt, else what Find read itself.
+        let lines: &[String] = match preview {
+            Some(v) if !v.excerpt.is_empty() => &v.excerpt,
+            Some(v) => &v.lines,
+            None => &[],
+        };
+        let y0 = (y + 6.0 * s).max(top + 12.0 * s + col + 8.0 * s);
+        let text_st = style(OVERLAY_SUB, 400, p.muted, s);
+        let mut ly = y0;
+        if !lines.is_empty() && ly + 18.0 * s < bottom {
+            fill_rect(pm, 20.0 * s, ly - 6.0 * s, w - 40.0 * s, s.max(1.0), p.separator);
+        }
+        for line in lines {
+            if ly + 18.0 * s > bottom {
+                break;
+            }
+            let t = self.text.fit_end(line, text_st, w - 44.0 * s).0;
+            self.text.draw(pm, &t, text_st, &[], 22.0 * s, ly, full);
+            ly += 18.0 * s;
+        }
+        if preview.is_some_and(|v| v.looking) && lines.is_empty() && ly + 18.0 * s < bottom {
+            self.text.draw(pm, "Asking Arcade Look\u{2026}", text_st, &[], 22.0 * s, ly, full);
+        }
+    }
+
+    /// The pane for another app's row: its title, subtitle, the app and the
+    /// actions Ctrl+K lists.
+    fn peer_details(&mut self, pm: &mut Pixmap, r: &Row, top: f32, p: &Palette, s: f32) {
+        let Some(peer) = &r.peer else { return };
+        let w = m::WIDTH * s;
+        let full = (0, 0, pm.width() as i32, pm.height() as i32);
         let isz = (size::TILE_LG * s).round() as u32;
-        if let Some(icon) = self.icons.kind(r.kind, r.is_symlink, isz, p) {
-            let icon = icon.clone();
+        let picture = peer.icon.as_ref().map(|i| (*i.0).clone()).or_else(|| {
+            let g = Glyph::App(AppGlyph::for_id(&peer.app).unwrap_or(AppGlyph::Other));
+            self.icons.glyph(g, isz, p.muted).cloned()
+        });
+        if let Some(icon) = picture {
             blit(pm, &icon, 20.0 * s, top + 12.0 * s);
         }
         let tx = 88.0 * s;
         let maxw = w - tx - 24.0 * s;
         let name_st = style(kit::TITLE_SM, 600, p.text, s);
-        let name = self.text.fit_end(&r.name, name_st, maxw).0;
+        let name = self.text.fit_end(&peer.item.title, name_st, maxw).0;
         self.text.draw(pm, &name, name_st, &[], tx, top + 12.0 * s, full);
-        let lab = style(kit::SMALL, 400, p.muted, s);
-        let val = style(kit::BODY, 400, p.text, s);
-        let kind = if r.is_symlink { format!("{} (link)", r.kind.label()) } else { r.kind.label().to_string() };
-        let size = if r.is_dir {
-            "—".to_string()
-        } else {
-            r.size.map(|b| format!("{} ({} bytes)", format_size(b), format_count(b.min(i64::MAX as u64) as i64))).unwrap_or_default()
-        };
-        let modified = if r.mtime > 0 {
-            format!("{} · {}", arcade_link::design::format::format_datetime(r.mtime, self.utc_offset), self.relative(r.mtime, now))
-        } else {
-            String::new()
-        };
-        let lines = [("Kind", kind), ("Size", size), ("Modified", modified), ("Where", r.parent.clone())];
-        let mut y = top + 46.0 * s;
-        for (l, v) in lines {
+        let lab = style(OVERLAY_SUB, 400, p.muted, s);
+        let val = style(OVERLAY_SUB, 400, p.text, s);
+        let mut facts = vec![("From".to_string(), peer.app_name.clone()), ("Kind".to_string(), peer_kind(&peer.item.kind))];
+        if let Some(sub) = peer.item.subtitle.as_ref().filter(|t| !t.trim().is_empty()) {
+            facts.insert(0, ("About".to_string(), sub.clone()));
+        }
+        let actions: Vec<&str> = peer.item.actions.iter().map(|a| a.title.as_str()).take(4).collect();
+        if !actions.is_empty() {
+            facts.push(("Actions".to_string(), actions.join(" \u{b7} ")));
+        }
+        let mut y = top + 44.0 * s;
+        for (l, v) in facts.iter().take(4) {
             self.text.draw(pm, l, lab, &[], tx, y + 1.0 * s, full);
-            let v = self.text.fit_middle(&v, val, maxw - 80.0 * s);
-            self.text.draw(pm, &v, val, &[], tx + 80.0 * s, y, full);
-            y += 36.0 * s;
+            let v = self.text.fit_end(v, val, maxw - 92.0 * s).0;
+            self.text.draw(pm, &v, val, &[], tx + 92.0 * s, y, full);
+            y += 26.0 * s;
         }
     }
 
@@ -764,7 +963,7 @@ impl Renderer {
         fill_round(pm, tx, ty, tw, th, radius::MD * s, fill);
         stroke_round(pm, tx, ty, tw, th, radius::MD * s, edge, s);
         icon(pm, glyph, tx + 12.0 * s + size::ICON * s / 2.0, ty + th / 2.0, size::ICON * s, fg, s);
-        let st = style(kit::CONTROL, 500, p.text, s);
+        let st = style(OVERLAY_SUB, 500, p.text, s);
         let x = tx + 12.0 * s + size::ICON * s + 10.0 * s;
         let msg = self.text.fit_end(text, st, tx + tw - 12.0 * s - x).0;
         let lh = self.text.line(&msg, st, &[]).height;
@@ -861,6 +1060,7 @@ mod tests {
             pinned: false,
             section: None,
             missing: false,
+            peer: None,
         }
     }
 

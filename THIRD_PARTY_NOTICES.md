@@ -11,13 +11,13 @@ The Rust crates are those of every platform's build (each build includes only it
 
 ## Arcade Link and Arcade Lens files in this repository
 
-- `assets/glyphs/*.svg`, `assets/app-icon/` (from Arcade Link `design/glyphs/`, `design/app-icons/find/`, tag `v1.1.4` (commit `e60ac39`)) (MIT OR Apache-2.0) — https://github.com/qa-p1/Arcade-Link
+- `assets/glyphs/*.svg`, `assets/app-icon/` (from Arcade Link `design/glyphs/`, `design/app-icons/find/`, tag `v1.4.0` (commit `365e60f`)) (MIT OR Apache-2.0) — https://github.com/qa-p1/Arcade-Link
 - `crates/arcade-find/src/hotkey.rs` (`hyprland` module) (from Arcade Lens `crates/lens-platform/src/hyprland.rs`, branch `arcade/link`, commit `26b3532`) (MIT OR Apache-2.0) — https://github.com/qa-p1/Arcade-lens
 - `packaging/windows/arcade.iss`, `arcade-integration.ps1` (from Arcade Link `packaging/windows/`, tag `v0.3.0` (commit `33650a8`; unchanged in `v0.4.5`)) (MIT OR Apache-2.0) — https://github.com/qa-p1/Arcade-Link
 
 ## Rust crates
 
-- ab_glyph 0.2.32 (Apache-2.0) — https://github.com/alexheretic/ab-glyph
+- ab_glyph 0.2.33 (Apache-2.0) — https://github.com/alexheretic/ab-glyph
 - ab_glyph_rasterizer 0.1.10 (Apache-2.0) — https://github.com/alexheretic/ab-glyph
 - accesskit 0.21.1 (MIT OR Apache-2.0) — https://github.com/AccessKit/accesskit
 - accesskit_atspi_common 0.14.2 (MIT OR Apache-2.0) — https://github.com/AccessKit/accesskit
@@ -32,7 +32,7 @@ The Rust crates are those of every platform's build (each build includes only it
 - android-properties 0.2.2 (MIT) — https://github.com/miklelappo/android-properties
 - arboard 3.7.0 (MIT OR Apache-2.0) — https://github.com/1Password/arboard
 - arc-swap 1.9.5 (MIT OR Apache-2.0) — https://github.com/vorner/arc-swap
-- arcade-link 1.1.4 (MIT OR Apache-2.0) — https://github.com/qa-p1/Arcade-link
+- arcade-link 1.4.0 (MIT OR Apache-2.0) — https://github.com/qa-p1/Arcade-link
 - arrayref 0.3.9 (BSD-2-Clause) — https://github.com/droundy/arrayref
 - arrayvec 0.7.8 (MIT OR Apache-2.0) — https://github.com/bluss/arrayvec
 - as-raw-xcb-connection 1.0.1 (MIT OR Apache-2.0) — https://github.com/psychon/as-raw-xcb-connection
@@ -282,7 +282,7 @@ The Rust crates are those of every platform's build (each build includes only it
 - orbclient 0.3.55 (MIT) — https://gitlab.redox-os.org/redox-os/orbclient
 - ordered-stream 0.2.0 (MIT OR Apache-2.0) — https://github.com/danieldg/ordered-stream
 - os_pipe 1.2.3 (MIT) — https://github.com/oconnor663/os_pipe.rs
-- owned_ttf_parser 0.25.1 (Apache-2.0) — https://github.com/alexheretic/owned-ttf-parser
+- owned_ttf_parser 0.25.3 (Apache-2.0) — https://github.com/alexheretic/owned-ttf-parser
 - pango 0.18.3 (MIT) — https://github.com/gtk-rs/gtk-rs-core
 - pango-sys 0.18.0 (MIT) — https://github.com/gtk-rs/gtk-rs-core
 - parking 2.2.1 (Apache-2.0 OR MIT) — https://github.com/smol-rs/parking
@@ -536,7 +536,7 @@ another program or library. Windows and macOS packages hold only Find's own prog
 
 ## Licence texts
 
-### 1. Used by `assets/glyphs/*.svg`, `assets/app-icon/` (from Arcade Link `design/glyphs/`, `design/app-icons/find/`, tag `v1.1.4` (commit `e60ac39`)), `packaging/windows/arcade.iss`, `arcade-integration.ps1` (from Arcade Link `packaging/windows/`, tag `v0.3.0` (commit `33650a8`; unchanged in `v0.4.5`)), arcade-link 1.1.4, async-trait 0.1.92, itoa 1.0.18, libc 0.2.191, litrs 1.0.0, num_enum 0.7.6, num_enum_derive 0.7.6, pastey 0.2.3, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustversion 1.0.23, semver 1.0.28, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, serde_repr 0.1.21, syn 2.0.119, syn 3.0.7, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26
+### 1. Used by `assets/glyphs/*.svg`, `assets/app-icon/` (from Arcade Link `design/glyphs/`, `design/app-icons/find/`, tag `v1.4.0` (commit `365e60f`)), `packaging/windows/arcade.iss`, `arcade-integration.ps1` (from Arcade Link `packaging/windows/`, tag `v0.3.0` (commit `33650a8`; unchanged in `v0.4.5`)), arcade-link 1.4.0, async-trait 0.1.92, itoa 1.0.18, libc 0.2.191, litrs 1.0.0, num_enum 0.7.6, num_enum_derive 0.7.6, pastey 0.2.3, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustversion 1.0.23, semver 1.0.28, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, serde_repr 0.1.21, syn 2.0.119, syn 3.0.7, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.26
 
 ```text
                               Apache License
@@ -717,7 +717,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
-### 2. Used by `assets/glyphs/*.svg`, `assets/app-icon/` (from Arcade Link `design/glyphs/`, `design/app-icons/find/`, tag `v1.1.4` (commit `e60ac39`)), `packaging/windows/arcade.iss`, `arcade-integration.ps1` (from Arcade Link `packaging/windows/`, tag `v0.3.0` (commit `33650a8`; unchanged in `v0.4.5`)), arcade-link 1.1.4
+### 2. Used by `assets/glyphs/*.svg`, `assets/app-icon/` (from Arcade Link `design/glyphs/`, `design/app-icons/find/`, tag `v1.4.0` (commit `365e60f`)), `packaging/windows/arcade.iss`, `arcade-integration.ps1` (from Arcade Link `packaging/windows/`, tag `v0.3.0` (commit `33650a8`; unchanged in `v0.4.5`)), arcade-link 1.4.0
 
 ```text
 MIT License
@@ -772,7 +772,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### 4. Used by ab_glyph 0.2.32, ab_glyph_rasterizer 0.1.10, android-activity 0.6.1, arboard 3.7.0, fdeflate 0.3.7, field-offset 0.3.6, half 2.7.1, image 0.25.10, linebender_resource_handle 0.1.1, miniz_oxide 0.8.9, miniz_oxide 0.9.1, naga 27.0.3, num-conv 0.2.2, owned_ttf_parser 0.25.1, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.19, portable-atomic 1.15.0, portable-atomic-util 0.2.8, raw-window-handle 0.6.2, resvg 0.45.1, simdutf8 0.1.5, tauri-winrt-notification 0.7.3, time 0.3.55, time-core 0.1.9, tiny-xlib 0.2.5, usvg 0.45.1, wgpu 27.0.1, wgpu-core 27.0.3, wgpu-core-deps-windows-linux-android 27.0.0, wgpu-hal 27.0.4, wgpu-types 27.0.1, widestring 1.2.1
+### 4. Used by ab_glyph 0.2.33, ab_glyph_rasterizer 0.1.10, android-activity 0.6.1, arboard 3.7.0, fdeflate 0.3.7, field-offset 0.3.6, half 2.7.1, image 0.25.10, linebender_resource_handle 0.1.1, miniz_oxide 0.8.9, miniz_oxide 0.9.1, naga 27.0.3, num-conv 0.2.2, owned_ttf_parser 0.25.3, pin-project 1.1.13, pin-project-internal 1.1.13, pin-project-lite 0.2.19, portable-atomic 1.15.0, portable-atomic-util 0.2.8, raw-window-handle 0.6.2, resvg 0.45.1, simdutf8 0.1.5, tauri-winrt-notification 0.7.3, time 0.3.55, time-core 0.1.9, tiny-xlib 0.2.5, usvg 0.45.1, wgpu 27.0.1, wgpu-core 27.0.3, wgpu-core-deps-windows-linux-android 27.0.0, wgpu-hal 27.0.4, wgpu-types 27.0.1, widestring 1.2.1
 
 ```text
                                  Apache License

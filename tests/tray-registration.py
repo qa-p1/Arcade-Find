@@ -221,12 +221,20 @@ def main():
         assert icon, "missing icon after re-registration"
         exported = dbus.Interface(watcher.bus.get_object(name, str(properties.Get(ITEM, "Menu"))), MENU)
         _, layout = exported.GetLayout(dbus.Int32(0), dbus.Int32(-1), dbus.Array([], signature="s"))
-        labels = {str(node[1]["label"]): int(node[0]) for node in layout[2] if "label" in node[1]}
+        labels = {}
+        def collect(children):
+            for node in children:
+                if "label" in node[1]:
+                    labels[str(node[1]["label"])] = int(node[0])
+                collect(node[2])
+        collect(layout[2])
         settings_label = "Settings" if app == "find" else "Open Settings"
         assert {settings_label, "Restart Arcade " + app.title(), "Quit Arcade " + app.title()} <= labels.keys()
         if app == "find":
             order = [str(node[1].get("label", "separator")) for node in layout[2]]
-            assert order == ["Open Arcade Find", "Settings", "Rescan index", "separator", "Restart Arcade Find", "Quit Arcade Find"], order
+            assert order == ["Open Arcade Find", "Settings", "Rescan index", "Troubleshooting", "separator", "Quit Arcade Find"], order
+            troubleshooting = next(node for node in layout[2] if str(node[1].get("label", "")) == "Troubleshooting")
+            assert [str(child[1].get("label", "separator")) for child in troubleshooting[2]] == ["Restart Arcade Find", "About Arcade Find"]
             assert str(properties.Get(ITEM, "ToolTip")[3]) == "Press a shortcut, type, and any file or folder shows up."
         return exported, labels
 

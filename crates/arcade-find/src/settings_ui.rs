@@ -34,6 +34,18 @@ use crate::{autostart, hotkey, link, theme, VERSION};
 const CONNECTED_GUIDE_URL: &str = "https://github.com/qa-p1/Arcade-Find/blob/main/docs/user/with-other-apps.md";
 const LICENCES_URL: &str = "https://github.com/qa-p1/Arcade-Find/blob/main/THIRD_PARTY_NOTICES.md";
 
+/// The card at the top of Settings after an update, once per minor version (a fresh install skips it).
+const WHATS_NEW: (&str, &str) = (
+    "1.2",
+    "What's new in Find 1.2: results from your other Arcade apps (Box tools, Control apps, Shelf items) in the same \
+     search, aliases that put a file or tool first, a preview pane on Space with Arcade Look's details, and Ctrl+K \
+     for every action.",
+);
+
+fn minor_version() -> String {
+    env!("CARGO_PKG_VERSION").split('.').take(2).collect::<Vec<_>>().join(".")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     General,
@@ -46,6 +58,10 @@ enum Page {
 
 /// The standard order (STANDARD §6): General, Shortcuts, Find's own pages,
 /// Connected apps, About.
+/// Opens Settings on a page by its title in lower case ("about"): the
+/// tray's Troubleshooting › About.
+pub const PAGE_ENV: &str = "ARCADE_FIND_SETTINGS_PAGE";
+
 const PAGES: [(Page, &str, &str); 6] = [
     (Page::General, "General", "settings"),
     (Page::Shortcuts, "Shortcuts", "keyboard"),
@@ -302,7 +318,7 @@ impl SettingsApp {
             pending_commands: 0,
             notify_close: Arc::new(AtomicBool::new(true)),
             settings,
-            page: 0,
+            page: std::env::var(PAGE_ENV).ok().and_then(|want| PAGES.iter().position(|(_, title, _)| title.eq_ignore_ascii_case(&want))).unwrap_or(0),
             status: None,
             status_at: None,
             registry: None,
@@ -367,8 +383,16 @@ impl SettingsApp {
     }
 
     fn refresh_status(&self, ctx: &egui::Context) {
+        self.refresh_status_after(ctx, Duration::ZERO);
+    }
+
+    /// Reads the resident's status after `delay`: a saved shortcut is applied by the resident's UI thread (or a
+    /// compositor worker) after the reload returns, so the line under "Open Arcade Find" is read again a moment
+    /// later instead of keeping the old state ("No shortcut" next to the new key).
+    fn refresh_status_after(&self, ctx: &egui::Context, delay: Duration) {
         let (tx, p, c) = (self.tx.clone(), self.paths.clone(), ctx.clone());
         std::thread::spawn(move || {
+            std::thread::sleep(delay);
             let s = instance::send(&p, &Command::Status, Duration::from_secs(2)).ok();
             let _ = tx.send(Bg::Status(s));
             c.request_repaint();
@@ -527,6 +551,10 @@ impl SettingsApp {
                         save_failed = true;
                     } else {
                         self.save_error = None;
+                        if self.pending_saves == 0 {
+                            self.refresh_status(ctx);
+                            self.refresh_status_after(ctx, Duration::from_millis(400));
+                        }
                     }
                 }
                 Bg::CommandDone(result) => {
@@ -771,6 +799,17 @@ impl eframe::App for SettingsApp {
                     self.welcome_page(ui, &kit, ctx);
                     return;
                 }
+                if self.settings.whats_new_seen != WHATS_NEW.0 && minor_version() == WHATS_NEW.0 {
+                    let mut seen = false;
+                    kit.notice_action(ui, WHATS_NEW.1, Tone::Accent, |ui| {
+                        seen = kit.button(ui, "Got it", ButtonKind::Default).clicked();
+                    });
+                    ui.add_space(16.0);
+                    if seen {
+                        self.settings.whats_new_seen = WHATS_NEW.0.into();
+                        self.save(ctx);
+                    }
+                }
                 match page {
                     Page::General => self.general(ui, &kit, ctx),
                     Page::Shortcuts => self.shortcuts(ui, &kit, ctx),
@@ -836,6 +875,8 @@ impl SettingsApp {
     fn finish_welcome(&mut self, ctx: &egui::Context) {
         self.welcome = false;
         self.settings.welcome_complete = true;
+        // A new user was just shown around: nothing is "new" to them.
+        self.settings.whats_new_seen = minor_version();
         self.save(ctx);
     }
 
@@ -851,13 +892,14 @@ impl SettingsApp {
                 default: find_core::settings::DEFAULT_SHORTCUT,
                 allow_clear: false,
             };
-            changed |= self.recorder.row(ui, kit, &spec, &mut self.settings.shortcut, |accelerator| {
-                self.registry
-                    .as_ref()
-                    .and_then(|registry| registry.shortcut_owner(crate::identity::ID, accelerator))
-                    .or_else(|| desktop_bindings.conflict(accelerator))
-                    .or_else(|| hotkey::known_conflict(accelerator).map(str::to_string))
+            let registry = self.registry.clone();
+            let current = self.settings.shortcut.clone();
+            changed |= self.recorder.row_checked(ui, kit, &spec, &mut self.settings.shortcut, |accelerator| {
+                hotkey::conflict(registry.as_ref(), desktop_bindings.conflict(accelerator), accelerator, &current)
             });
+            if let Some(taken) = self.recorder.take_overwritten() {
+                hotkey::release_from_peer(taken, self.settings.shortcut.clone());
+            }
         });
         if let Some(error) = &self.desktop_bindings_error {
             kit.notice_action(ui, error, Tone::Warn, |ui| {
@@ -989,6 +1031,7 @@ impl SettingsApp {
         let status = match state.as_ref().and_then(|s| s["mode"].as_str()) {
             Some("native") => "Registered with the system.".to_string(),
             Some("hyprland") => "Bound in the running Hyprland session.".to_string(),
+            Some("off") => "No shortcut. Another app took it or it was cleared: record one to use Find from anywhere.".to_string(),
             Some("manual") | Some("failed") => "Not active yet: see below.".to_string(),
             Some(_) => String::new(),
             None if self.status.is_none() => "Checking…".to_string(),
@@ -999,13 +1042,13 @@ impl SettingsApp {
         let mut changed = false;
         kit.list(ui, |ui| {
             let spec = ShortcutSpec { title: "Open Arcade Find", description: &status, default: find_core::settings::DEFAULT_SHORTCUT, allow_clear: false };
-            changed |= self.recorder.row(ui, kit, &spec, &mut self.settings.shortcut, |accelerator| {
-                registry
-                    .as_ref()
-                    .and_then(|r| r.shortcut_owner(crate::identity::ID, accelerator))
-                    .or_else(|| desktop_bindings.conflict(accelerator))
-                    .or_else(|| hotkey::known_conflict(accelerator).map(|what| format!("{what} (usually)")))
+            let current = self.settings.shortcut.clone();
+            changed |= self.recorder.row_checked(ui, kit, &spec, &mut self.settings.shortcut, |accelerator| {
+                hotkey::conflict(registry.as_ref(), desktop_bindings.conflict(accelerator), accelerator, &current)
             });
+            if let Some(taken) = self.recorder.take_overwritten() {
+                hotkey::release_from_peer(taken, self.settings.shortcut.clone());
+            }
         });
         if let Some(error) = &self.desktop_bindings_error {
             kit.notice_action(ui, error, Tone::Warn, |ui| {
@@ -1353,7 +1396,34 @@ impl SettingsApp {
                     "Their actions show for your results (Tab), and they can search with Find.",
                 )
                 .changed();
+            if self.settings.link.enabled {
+                changed |= kit
+                    .switch_row(
+                        ui,
+                        &mut self.settings.link.search_apps,
+                        "Show other apps in results",
+                        "Apps, tools and clips that match what you type show under your files.",
+                    )
+                    .changed();
+            }
         });
+        if self.settings.link.enabled && self.settings.link.search_apps {
+            let mut forget = false;
+            kit.list(ui, |ui| {
+                kit.row(ui, "What Find learned", "Other apps' rows you pick rank higher, and your aliases. Kept on this device only.", |ui| {
+                    forget = kit.button(ui, "Forget", ButtonKind::Default).clicked();
+                });
+            });
+            if forget {
+                match crate::service::forget_learning(&self.paths.data) {
+                    Ok(()) => {
+                        changed = true;
+                        self.toast("Find forgot what it learned and your aliases.", Tone::Ok);
+                    }
+                    Err(_) => self.toast("Couldn't forget them. Check that Find's data folder is writable.", Tone::Danger),
+                }
+            }
+        }
         kit.section_head(ui, "Apps");
         if let Some(error) = self.registry_error.clone() {
             let mut retry = false;

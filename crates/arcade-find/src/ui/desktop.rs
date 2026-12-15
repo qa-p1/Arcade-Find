@@ -15,6 +15,7 @@ use winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 
 use super::dnd;
 use super::model::{metrics, Effect, Mods, Overlay};
+use super::motion::Entrance;
 use super::render::Renderer;
 use crate::service::{Outcome, Service, UiMsg};
 use crate::theme::Palette;
@@ -43,6 +44,12 @@ struct App {
     center: Option<PhysicalPosition<i32>>,
     on_start: Option<Box<dyn FnOnce()>>,
     initial: Option<UiMsg>,
+    /// The window is on screen (set once it is mapped, cleared on hide).
+    mapped: bool,
+    /// The open motion of the current show.
+    entrance: Entrance,
+    /// When the current show was asked for, until its first frame.
+    show_asked: Option<Instant>,
 }
 
 /// Runs the overlay on this (main) thread until quit. `on_start` runs once
@@ -82,6 +89,9 @@ pub fn run(svc: Arc<Service>, initial: Option<UiMsg>, on_start: Option<Box<dyn F
         center: None,
         on_start,
         initial,
+        mapped: false,
+        entrance: Entrance::default(),
+        show_asked: None,
     };
     event_loop.run_app(&mut app).map_err(|e| e.to_string())
 }
@@ -159,6 +169,12 @@ impl App {
 
     fn show(&mut self) {
         let Some(w) = self.window().cloned() else { return };
+        if !self.mapped {
+            // Content comes in over 160 ms; the window shows and takes keys now.
+            let now = Instant::now();
+            self.show_asked = Some(now);
+            self.entrance.begin(now);
+        }
         self.overlay.visible = true;
         self.svc.set_visible(true);
         let name = crate::window_state::cursor_monitor_name();
@@ -176,6 +192,7 @@ impl App {
         // Present directly while hidden: a hidden redraw callback is not
         // guaranteed to run, and mapping before this paint causes a flash.
         if !self.draw() {
+            self.entrance.stop();
             self.overlay.visible = false;
             self.svc.set_visible(false);
             self.svc.note_ui(&self.overlay);
@@ -183,6 +200,7 @@ impl App {
             return;
         }
         w.set_visible(true);
+        self.mapped = true;
         // Input methods (fcitx5, IBus) compose into the search field.
         w.set_ime_allowed(true);
         w.set_ime_cursor_area(winit::dpi::LogicalPosition::new(52.0, 16.0), LogicalSize::new(metrics::WIDTH as f64 - 68.0, 24.0));
@@ -190,6 +208,10 @@ impl App {
     }
 
     fn hide(&mut self) {
+        // Hiding is instant (motion spec v2): no exit animation holds the window.
+        self.entrance.stop();
+        self.mapped = false;
+        self.show_asked = None;
         if self.overlay.visible {
             self.overlay.hide();
         }
@@ -254,6 +276,7 @@ impl App {
         let palette = Palette::for_theme(self.svc.settings().theme);
         let previews = self.svc.can_preview(&self.overlay.targets());
         let Some(pm) = self.renderer.render(&self.overlay, &palette, scale, find_core::now_secs(), previews) else { return false };
+        let pm = self.entrance.apply(pm, Instant::now());
         let size = w.inner_size();
         let (Some(bw), Some(bh)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else { return false };
         if surface.resize(bw, bh).is_err() {
@@ -282,6 +305,11 @@ impl App {
             }
         }
         let ready = buf.present().is_ok();
+        if ready {
+            if let Some(asked) = self.show_asked.take() {
+                self.svc.note_first_frame(asked.elapsed());
+            }
+        }
         self.svc.note_ui(&self.overlay);
         if ready {
             self.accessible.publish(&self.overlay, scale, 0.0);
@@ -520,7 +548,8 @@ impl ApplicationHandler<UiMsg> for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        match self.overlay.feedback_deadline() {
+        let frame = if self.overlay.visible { self.entrance.next_frame(Instant::now()) } else { None };
+        match self.overlay.feedback_deadline().into_iter().chain(frame).min() {
             Some(until) => el.set_control_flow(ControlFlow::WaitUntil(until)),
             None => el.set_control_flow(ControlFlow::Wait),
         }

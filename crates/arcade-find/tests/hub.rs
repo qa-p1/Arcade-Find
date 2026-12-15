@@ -295,26 +295,27 @@ fn real_resident_rebinds_with_fake_hyprctl_and_persists_manifest_and_import() {
     std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755)).unwrap();
     let log = root.join("hyprctl.log");
     let output = std::fs::File::create(root.join("find.log")).unwrap();
+    let path = std::env::join_paths(std::iter::once(fake).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap();
+    let isolate = |command: &mut Command| {
+        command
+            .env("HOME", &root)
+            .env("ARCADE_HOME", &root)
+            .env("ARCADE_FIND_HOME", root.join("find"))
+            .env("XDG_CONFIG_HOME", root.join(".config"))
+            .env("XDG_DATA_HOME", root.join(".local/share"))
+            .env("XDG_RUNTIME_DIR", root.join("run"))
+            .env("HYPRLAND_INSTANCE_SIGNATURE", "fake-find-test")
+            .env("FAKE_HYPR_LOG", &log)
+            .env("PATH", &path)
+            .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}/no-bus", root.display()))
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("APPIMAGE")
+            .env_remove("APPDIR");
+    };
     let mut command = Command::new(env!("CARGO_BIN_EXE_arcade-find"));
-    command
-        .arg("--background")
-        .env("HOME", &root)
-        .env("ARCADE_HOME", &root)
-        .env("ARCADE_FIND_HOME", root.join("find"))
-        .env("XDG_CONFIG_HOME", root.join(".config"))
-        .env("XDG_DATA_HOME", root.join(".local/share"))
-        .env("XDG_RUNTIME_DIR", root.join("run"))
-        .env("HYPRLAND_INSTANCE_SIGNATURE", "fake-find-test")
-        .env("FAKE_HYPR_LOG", &log)
-        .env("PATH", std::env::join_paths(std::iter::once(fake).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap())
-        .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}/no-bus", root.display()))
-        .env_remove("DISPLAY")
-        .env_remove("WAYLAND_DISPLAY")
-        .env_remove("APPIMAGE")
-        .env_remove("APPDIR")
-        .stdin(Stdio::null())
-        .stdout(output.try_clone().unwrap())
-        .stderr(output);
+    isolate(&mut command);
+    command.arg("--background").stdin(Stdio::null()).stdout(output.try_clone().unwrap()).stderr(output);
     struct ChildGuard(std::process::Child);
     impl Drop for ChildGuard {
         fn drop(&mut self) {
@@ -344,7 +345,27 @@ fn real_resident_rebinds_with_fake_hyprctl_and_persists_manifest_and_import() {
     client.shortcuts_set("show", "Ctrl+Alt+H").unwrap();
     assert!(client.settings_import(&exported).unwrap().imported);
     assert_eq!(Settings::load(&paths.settings_file()).0.shortcut, "Ctrl+Alt+G");
-    assert!(std::fs::read_to_string(log).unwrap().contains("CTRL + ALT + G"));
+    // Link 1.4: another app's "Take it from Find" clears the binding, and it stays cleared.
+    assert!(client.shortcuts_set("show", "").unwrap().applied);
+    assert_eq!(Settings::load(&paths.settings_file()).0.shortcut, "");
+    assert_eq!(arcade_link::Registry::load(&loc).get(arcade_find::identity::ID).unwrap().shortcuts[0].accelerator, "");
+    client.shortcuts_set("show", "Ctrl+Alt+G").unwrap();
+    assert!(std::fs::read_to_string(&log).unwrap().contains("CTRL + ALT + G"));
+    // Link 1.4: the binding runs `arcade-find --toggle`; app.event subscribers hear shortcut.used for "show".
+    let mut events = Client::connect(&loc, arcade_find::identity::ID, &peer()).unwrap();
+    events.subscribe(&[arcade_link::wire::method::APP_EVENT]).unwrap();
+    let mut toggle = Command::new(env!("CARGO_BIN_EXE_arcade-find"));
+    isolate(&mut toggle);
+    assert!(toggle.arg("--toggle").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success());
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let m = events.next_notification(Some(until.saturating_duration_since(Instant::now()))).expect("no shortcut.used after --toggle");
+        if m.params()["event"] == "shortcut.used" {
+            assert_eq!(m.params(), &serde_json::json!({"app": arcade_find::identity::ID, "event": "shortcut.used", "data": {"text": "show"}}));
+            break;
+        }
+    }
+    drop(events);
     client.menu_invoke("rescan").unwrap();
     let before = client.status().unwrap()["pid"].as_u64().unwrap();
     client.restart(Some("force")).unwrap();

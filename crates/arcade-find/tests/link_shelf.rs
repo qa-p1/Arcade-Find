@@ -211,6 +211,7 @@ fn missing_rows_are_left_out() {
                 pinned: false,
                 section: None,
                 missing: false,
+                peer: None,
             }
         })
         .collect();

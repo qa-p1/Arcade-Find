@@ -106,7 +106,9 @@ def main():
                 until(copied, 'Copy path did not copy the selected Unicode path')
             except AssertionError as error:
                 raise AssertionError(f'{error}: clipboard held {last.get("clipboard")!r}') from None
-            assert status()['ui']['toast'] == 'Copied'
+            # The worker sets the toast just after the clipboard takes the text,
+            # so the clipboard can be readable a moment before the toast shows.
+            until(lambda: status().get('ui', {}).get('toast') == 'Copied', 'Copy path did not show the Copied toast', seconds=1.5)
             subprocess.run(['xdotool', 'key', 'ctrl+Return'], env=env, check=True)
             until(lambda: manager.items == [[path.as_uri()]], 'Show in folder did not select the exact file through FileManager1')
             select()

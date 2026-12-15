@@ -138,6 +138,7 @@ fn install_native_handler(svc: &Arc<Service>, id: u32) {
             if e.id == NATIVE_ID.load(Ordering::SeqCst) && e.state == global_hotkey::HotKeyState::Pressed {
                 let target = NATIVE_TARGET.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 if let Some(s) = target.and_then(|w| w.upgrade()) {
+                    s.shortcut_used();
                     s.send(UiMsg::Toggle);
                 }
             }
@@ -213,6 +214,10 @@ pub fn set_live(svc: &Arc<Service>, accelerator: &str) -> Result<State, arcade_l
 
 /// UI-thread half of a live native rebind. Preserve the old binding on error.
 pub fn replace_native(svc: &Arc<Service>, accelerator: &str) -> State {
+    if accelerator.is_empty() {
+        clear();
+        return State::Off;
+    }
     if held(accelerator) {
         return State::Native(accelerator.to_string());
     }
@@ -228,6 +233,12 @@ pub fn replace_native(svc: &Arc<Service>, accelerator: &str) -> State {
 
 fn set_wayland(svc: &Arc<Service>, accelerator: &str, runtime_bind: bool) -> State {
     let mut active = HYPR_BINDING.lock().unwrap_or_else(|e| e.into_inner());
+    if accelerator.is_empty() {
+        if let Some(old) = active.take() {
+            old.remove();
+        }
+        return State::Off;
+    }
     if crate::session::hyprland() && runtime_bind {
         // Bind the successor first; a failed different chord keeps the old one.
         match hyprland::bind(accelerator, &toggle_command()) {
@@ -248,6 +259,45 @@ fn set_wayland(svc: &Arc<Service>, accelerator: &str, runtime_bind: bool) -> Sta
             old.remove();
         }
         State::Manual { reason: "Bind this command in Settings → Keyboard".into(), command: toggle_command() }
+    }
+}
+
+/// The answer to `app.shortcuts.set` with an empty accelerator: the binding is gone.
+pub fn cleared() -> arcade_link::app::ShortcutSetResult {
+    use arcade_link::app::{ShortcutSetResult, ShortcutVia};
+    let via = if crate::session::hyprland() { ShortcutVia::HyprlandRuntime } else { ShortcutVia::Native };
+    ShortcutSetResult { applied: true, via, hint: None }
+}
+
+/// The conflict the recorder shows for `accelerator` (Link 1.4 order, SPEC 8.5): another Arcade app, a compositor
+/// bind (`desktop`, Hyprland), a known OS shortcut or a chord another program holds, then Find's own list of desktop
+/// defaults. `current` is the chord Find holds now, never a conflict with itself.
+pub fn conflict(registry: Option<&arcade_link::Registry>, desktop: Option<String>, accelerator: &str, current: &str) -> Option<arcade_link::hotkeys::Conflict> {
+    use arcade_link::hotkeys::{check, Conflict};
+    let own = [current];
+    let checked = check(registry, crate::identity::ID, accelerator, &own);
+    if matches!(&checked, Some(c) if matches!(c.kind, arcade_link::hotkeys::ConflictKind::Arcade { .. })) {
+        return checked;
+    }
+    if let Some(found) = desktop {
+        return Some(Conflict::other(format!("Your desktop already binds this ({found}).")));
+    }
+    checked.or_else(|| known_conflict(accelerator).map(|what| Conflict::other(format!("Usually used by {what}. Using it here may not work."))))
+}
+
+/// "Take it from <App>": the peer gives up its binding, then running Find registers `accelerator` again (its first
+/// try, on save, met the peer still holding it). Off the UI thread.
+pub fn release_from_peer(taken: arcade_link::hotkeys::Conflict, accelerator: String) {
+    if let arcade_link::hotkeys::ConflictKind::Arcade { app_id, shortcut_id, .. } = taken.kind {
+        let _ = std::thread::Builder::new().name("find-release".into()).spawn(move || {
+            let locations = arcade_link::Locations::discover();
+            let me = arcade_link::PeerInfo { id: crate::identity::ID.into(), version: crate::VERSION.into() };
+            if arcade_link::hotkeys::release_from_peer(&locations, &me, &app_id, &shortcut_id) {
+                if let Ok(mut find) = arcade_link::Client::connect_with(&locations, crate::identity::ID, &me, std::time::Duration::from_millis(800)) {
+                    let _ = find.shortcuts_set("show", &accelerator);
+                }
+            }
+        });
     }
 }
 
@@ -599,8 +649,22 @@ mod tests {
     /// The default must not clash with the Arcade family's defaults (SPEC §8.5).
     #[test]
     fn default_clashes_with_no_family_shortcut() {
-        let family =
-            ["Ctrl+Alt+Space", "Super+Shift+Space", "Ctrl+Alt+Shift+Space", "Ctrl+Alt+Shift+L", "Ctrl+Shift+Space", "Ctrl+Alt+V", "Super+Shift+V", "F8"];
+        let family = [
+            "Ctrl+Alt+Space",
+            "Super+Shift+Space",
+            "Ctrl+Alt+Shift+Space",
+            "Ctrl+Alt+Shift+L",
+            "Ctrl+Shift+Space",
+            "Ctrl+Alt+V",
+            "Super+Shift+V",
+            "F8",
+            "Alt+Super+Y",
+            "Alt+Super+V",
+            "Alt+Super+S",
+            "Alt+Super+U",
+            "Alt+Shift+Super+L",
+            "Shift+Super+Space",
+        ];
         let ours = arcade_link::registry::normalize_accelerator(find_core::settings::DEFAULT_SHORTCUT);
         for f in family {
             assert_ne!(arcade_link::registry::normalize_accelerator(f), ours, "{f}");

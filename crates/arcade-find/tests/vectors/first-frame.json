@@ -1,0 +1,145 @@
+{
+  "comment": "PERF-3 (Link 1.4): app.status status.firstFrameMs = {last, p95, samples} over the last 20 shows. p95 is the nearest rank: the ceil(0.95 n)-th smallest kept sample.",
+  "budgetMs": 100,
+  "window": 20,
+  "cases": [
+    {
+      "samples": [],
+      "expect": {
+        "last": null,
+        "p95": null,
+        "samples": 0
+      }
+    },
+    {
+      "samples": [
+        140
+      ],
+      "expect": {
+        "last": 140,
+        "p95": 140,
+        "samples": 1
+      }
+    },
+    {
+      "samples": [
+        10,
+        90,
+        20
+      ],
+      "expect": {
+        "last": 20,
+        "p95": 90,
+        "samples": 3
+      }
+    },
+    {
+      "samples": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "expect": {
+        "last": 20,
+        "p95": 19,
+        "samples": 20
+      }
+    },
+    {
+      "samples": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ],
+      "expect": {
+        "last": 30,
+        "p95": 29,
+        "samples": 20
+      }
+    },
+    {
+      "samples": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        500
+      ],
+      "expect": {
+        "last": 500,
+        "p95": 30,
+        "samples": 20
+      }
+    }
+  ]
+}

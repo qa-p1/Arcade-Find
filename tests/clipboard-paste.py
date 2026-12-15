@@ -89,7 +89,7 @@ def main():
             owner.stdin.write('café'.encode())
             owner.stdin.close()
             until(lambda: clipboard('UTF8_STRING') == 'café', 'text clipboard did not change ownership')
-            xdo('key', 'ctrl+k', 'ctrl+v')
+            xdo('key', 'ctrl+a', 'ctrl+v')
             until(lambda: status().get('ui', {}).get('query') == 'café', 'UTF-8 text paste regressed')
         finally:
             command('--quit')

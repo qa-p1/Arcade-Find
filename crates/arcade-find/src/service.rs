@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
+use arcade_link::perf::FirstFrameStats;
 use arcade_link::{Locations, Presence, SharedRegistry};
 use serde_json::{json, Value};
 
@@ -19,9 +20,14 @@ use find_core::paths::{tilde, AppPaths};
 use find_core::query::{path_within, KindFilter, TermKind};
 use find_core::{matcher, Engine, Hit, Phase, Query, SearchOptions, Settings};
 
+mod root_search;
+pub use root_search::forget_learning;
+
 use crate::instance::Command;
 use crate::link::{self, Item, PeerOffer, Selection};
-use crate::ui::model::{ActionId, ActionItem, AppGlyph, Context, Effect, Glyph, IndexState, Overlay, PeerAction, ResultsInfo, Row, ToastKind};
+use crate::ui::model::{
+    ActionId, ActionItem, AppGlyph, Context, Effect, Fallback, Glyph, IndexState, Overlay, PeerAction, Preview, ResultsInfo, Row, ToastKind,
+};
 
 /// Results the overlay keeps per query (it scrolls beyond the visible rows).
 pub const RESULT_LIMIT: usize = 200;
@@ -62,6 +68,13 @@ pub enum UiMsg {
         reply: std::sync::mpsc::SyncSender<crate::hotkey::State>,
         deadline: Instant,
     },
+    /// Other apps' rows for query `seq` (root search).
+    PeerResults {
+        seq: u64,
+        rows: Vec<Row>,
+    },
+    /// The preview pane's facts for a file.
+    Preview(Preview),
     Quit,
 }
 
@@ -241,8 +254,13 @@ pub struct Service {
     shortcut: Mutex<Value>,
     /// What the overlay shows (for `--status` and end-to-end tests).
     ui_state: Mutex<Value>,
+    /// Request-to-first-frame times of the last 20 shows (PERF-3), for
+    /// `--status` and Link's `app.status`.
+    first_frames: Mutex<FirstFrameStats>,
     /// The overlay's previous query, so each keystroke narrows its results.
     narrow: Mutex<find_core::search::Narrowing>,
+    /// Root search: other apps' rows, aliases and their frecency.
+    root: Mutex<root_search::RootState>,
 }
 
 impl Service {
@@ -282,7 +300,9 @@ impl Service {
             tray_state: Mutex::new(arcade_link::trayhost::TrayState::None),
             shortcut: Mutex::new(json!({ "mode": "off" })),
             ui_state: Mutex::new(json!({ "visible": false })),
+            first_frames: Mutex::new(FirstFrameStats::new()),
             narrow: Mutex::new(Default::default()),
+            root: Mutex::new(root_search::RootState::load(&paths.data)),
             paths,
         });
         let worker = Arc::downgrade(&svc);
@@ -358,6 +378,18 @@ impl Service {
         self.hub.send(m);
     }
 
+    /// Find's global shortcut fired (the native hotkey, or `--toggle` from a desktop or Hyprland binding):
+    /// tells `app.event` subscribers (`shortcut.used`, Link 1.4) off the calling thread, so a slow peer
+    /// never delays the overlay. Nothing happens before Link has started or when no one subscribed.
+    pub fn shortcut_used(&self) {
+        crate::debug!("shortcut used: {}", link::SHORTCUT_ID);
+        if let Some(p) = self.presence() {
+            let _ = std::thread::Builder::new()
+                .name("find-event".into())
+                .spawn(move || p.publish_event(arcade_link::manifest::events::SHORTCUT_USED, json!({ "text": link::SHORTCUT_ID })));
+        }
+    }
+
     pub fn set_shortcut_state(&self, v: Value) {
         *self.shortcut.lock().unwrap_or_else(|e| e.into_inner()) = v;
     }
@@ -371,6 +403,7 @@ impl Service {
             Mode::Rename { .. } => "rename",
             Mode::ConfirmTrash { .. } => "confirm-trash",
             Mode::Details { .. } => "details",
+            Mode::Alias { .. } => "alias",
         };
         let selected_path = o.rows.get(o.sel).map(|r| r.path.to_string_lossy().into_owned());
         let actions = match &o.mode {
@@ -380,8 +413,22 @@ impl Service {
         let v = json!({ "visible": o.visible, "mode": mode, "query": o.input.text, "rows": o.rows.len(),
                         "selected": o.sel, "selectedPath": selected_path, "selectedCount": o.targets().len(),
                         "toast": o.toast.as_ref().map(|toast| &toast.text), "actions": actions,
-                        "tooltip": o.tooltip_row().map(|row| &row.name), "height": o.height() });
+                        "tooltip": o.tooltip_row().map(|row| &row.name), "height": o.height(),
+                        "fallbacks": o.fallbacks().iter().map(|f| f.title(&o.input.text)).collect::<Vec<_>>(),
+                        "firstFrameMs": self.first_frame_ms() });
         *self.ui_state.lock().unwrap_or_else(|e| e.into_inner()) = v;
+    }
+
+    /// A show reached the screen `elapsed` after it was asked for.
+    pub fn note_first_frame(&self, elapsed: Duration) {
+        let ms = elapsed.as_micros().div_ceil(1000).min(u32::MAX as u128) as u32;
+        self.first_frames.lock().unwrap_or_else(|e| e.into_inner()).record(ms);
+        crate::debug!("first frame {:.1} ms after the show request", elapsed.as_secs_f64() * 1000.0);
+    }
+
+    /// PERF-3's report: `{last, p95, samples}` over the last 20 shows.
+    pub fn first_frame_ms(&self) -> Value {
+        self.first_frames.lock().unwrap_or_else(|e| e.into_inner()).to_json()
     }
 
     pub fn shortcut_state(&self) -> Value {
@@ -439,7 +486,7 @@ impl Service {
         cache.2.clone()
     }
 
-    fn run_search(&self, req: SearchReq) {
+    fn run_search(self: &Arc<Self>, req: SearchReq) {
         let now = find_core::now_secs();
         let started = Instant::now();
         if req.text.trim().is_empty() {
@@ -468,10 +515,20 @@ impl Service {
             return;
         }
         let pins = self.pins.lock().map(|p| p.clone()).unwrap_or_default();
-        let rows = hits.iter().map(|h| row_from_hit(h, &q, &pins)).collect();
+        let mut rows: Vec<Row> = hits.iter().map(|h| row_from_hit(h, &q, &pins)).collect();
+        // The user's alias for a file puts it first (Link 1.4 ranking).
+        if let Some(path) = self.alias_file(&req.text) {
+            let row = match rows.iter().position(|r| r.path == path) {
+                Some(i) => rows.remove(i),
+                None => row_from_path(&path, None, pins.contains(&path)),
+            };
+            rows.insert(0, row);
+        }
         let note = note.or_else(|| (self.engine.phase() == Phase::Crawling).then(|| "Still indexing: more results will appear".to_string()));
-        let info = ResultsInfo { matched: r.matched, elapsed_ms: r.elapsed.as_secs_f32() * 1000.0, note, ..Default::default() };
+        let fallbacks = if rows.is_empty() { self.text_fallbacks(&req.text) } else { Vec::new() };
+        let info = ResultsInfo { matched: r.matched, elapsed_ms: r.elapsed.as_secs_f32() * 1000.0, note, fallbacks, ..Default::default() };
         self.send(UiMsg::Results { seq: req.seq, rows, info });
+        self.query_peers(req.seq, req.text);
     }
 
     /// Pinned, then recent items (the empty query).
@@ -541,6 +598,13 @@ impl Service {
             ContentEnd::Failed(e) => Some(format!("ripgrep failed: {e}")),
             ContentEnd::Done => note,
         };
+        if rows.is_empty() {
+            // Nothing inside files either: offer what's left (a Box tool, the web).
+            let fallbacks = self.text_fallbacks(&req.text);
+            let info = ResultsInfo { elapsed_ms: ms(started), content: true, note, fallbacks, ..Default::default() };
+            self.send(UiMsg::Results { seq: req.seq, rows: vec![], info });
+            return;
+        }
         send(&rows, false, note);
     }
 
@@ -580,8 +644,54 @@ impl Service {
         reg.with(|r| link::peer_offers(r, &rules.0, &rules.1, &self.disabled_peers(), &sel))
     }
 
+    /// The next moves for a query that matched nothing, besides searching
+    /// inside files: Arcade Box's tools on the text when Box is installed and
+    /// takes text, then a web search unless the text looks private.
+    pub fn text_fallbacks(&self, query: &str) -> Vec<Fallback> {
+        let text = crate::ui::model::fallback_text(query);
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        if let Some((action, app_name)) = self.text_action(link::BOX, "box.open", text) {
+            out.push(Fallback::Peer { action, app_name });
+        }
+        if crate::ui::model::web_safe(text) {
+            out.push(Fallback::Web);
+        }
+        out
+    }
+
+    /// `app`'s `action` for this text, when Link is on, the app is installed
+    /// and enabled, and the action takes text (from the cached registry).
+    fn text_action(&self, app: &str, action: &str, text: &str) -> Option<(PeerAction, String)> {
+        if !self.link_on() || self.disabled_peers().iter().any(|d| d == app || d == "*") {
+            return None;
+        }
+        let reg = self.registry.get()?;
+        let sel = Selection { inputs: vec![link::text_content(text)], ..Default::default() };
+        reg.with(|r| {
+            let m = r.get(app)?;
+            let a = m.usable_actions().find(|a| a.id == action)?;
+            (link::offer(m, a, &sel) == Some(link::Offer::Ready)).then(|| {
+                let pa = PeerAction {
+                    app: m.id.clone(),
+                    action: a.id.clone(),
+                    version: a.version,
+                    preset: a.preset.clone(),
+                    options: json!({}),
+                    interactive: a.interactive || a.has_effect("opens-ui"),
+                };
+                (pa, m.name.clone())
+            })
+        })
+    }
+
     /// The action list for `rows` (Tab).
     pub fn actions_for(&self, rows: &[Row]) -> Vec<ActionItem> {
+        if let Some(peer) = rows.first().and_then(|r| r.peer.clone()) {
+            return peer_actions(&peer);
+        }
         let n = rows.len();
         let one = n == 1;
         let mut items = Vec::new();
@@ -637,6 +747,7 @@ impl Service {
                 ActionItem::new(if pinned { ActionId::Unpin } else { ActionId::Pin }, if pinned { "Unpin" } else { "Pin" }, Glyph::Pin).hint("Ctrl+Shift+P"),
             );
             items.push(ActionItem::new(ActionId::Details, "Details", Glyph::Info).hint("Ctrl+I"));
+            items.push(ActionItem { keywords: "alias shortcut word".into(), ..ActionItem::new(ActionId::Alias, "Assign alias", Glyph::Rename) });
         }
         items.push(ActionItem { danger: true, ..ActionItem::new(ActionId::Trash, "Move to Trash", Glyph::Trash).hint("Del") });
         items
@@ -735,6 +846,7 @@ impl Service {
                         p.rename(&row.path, &to);
                         let _ = p.save(&s.paths.pins_file());
                     }
+                    s.rename_alias_file(&row.path, &to);
                     s.toast(format!("Renamed to {}", crate::os::display_name(&to)), ToastKind::Info);
                     s.send(UiMsg::Refresh);
                 }
@@ -808,8 +920,61 @@ impl Service {
                 let items = self.actions_for(&rows);
                 o.set_actions(rows, items);
             }
+            Effect::PeerText { action, title, text } => {
+                *self.last_query.lock().unwrap_or_else(|e| e.into_inner()) = o.input.text.clone();
+                if action.interactive {
+                    out.hide = true;
+                }
+                self.worker("find-peer", move |s| s.run_peer_text(action, title, text));
+            }
+            Effect::RunItem { row, app, action } => {
+                out.hide = true;
+                self.worker("find-run-item", move |s| s.run_item(row, app, action));
+            }
+            Effect::WantPreview(row) => self.worker("find-pane", move |s| s.fill_preview(row)),
+            Effect::SetAlias { key, alias, name } => self.set_alias(&key, &alias, &name),
+            Effect::WebSearch(text) => {
+                out.hide = true;
+                self.worker("find-web", move |s| {
+                    if open::that_detached(web_search_url(&text)).is_err() {
+                        s.toast("Couldn't open your browser. Check your default browser, then try again.", ToastKind::Error);
+                    }
+                });
+            }
         }
         out
+    }
+
+    /// Hands text to a peer's action (a fallback row). On failure Find comes
+    /// back with the query and the standard message.
+    fn run_peer_text(self: &Arc<Self>, pa: PeerAction, title: String, text: String) {
+        let Some(m) = self.registry.get().and_then(|r| r.with(|r| r.get(&pa.app).cloned())) else {
+            let name = link::apps::name(&self.locations, &pa.app);
+            return self.peer_failed(&pa, format!("{name} isn't installed."), &[]);
+        };
+        let Some(mut action) = m.action(&pa.action).cloned() else {
+            return self.peer_failed(&pa, format!("{} can't do this right now.", m.name), &[]);
+        };
+        action.version = pa.version;
+        if self.peer_busy.swap(true, Ordering::SeqCst) {
+            self.toast("Another action is still running", ToastKind::Info);
+            return;
+        }
+        let req = link::request(&action, vec![link::text_content(&text)], pa.options.clone());
+        let ui = self.clone();
+        let name = m.name.clone();
+        let mut launching = move || ui.toast(format!("Starting {name}…"), ToastKind::Info);
+        let result = link::invoke(&self.locations, &m, &req, None, Some(&mut launching));
+        self.peer_busy.store(false, Ordering::SeqCst);
+        match result {
+            Ok(r) => {
+                if !pa.interactive {
+                    self.toast(r.message.unwrap_or_else(|| format!("{title}: done")), ToastKind::Info);
+                }
+                self.note_activity(format!("{title} with {}", m.name));
+            }
+            Err(e) => self.peer_failed(&pa, e.user_message(&m.name), &[]),
+        }
     }
 
     /// Look's preview (Enter / Space). On failure Find comes back with the
@@ -893,10 +1058,18 @@ impl Service {
     }
 
     pub fn try_open_settings(&self) -> Result<(), arcade_link::LinkError> {
+        self.open_settings_page(None)
+    }
+
+    /// Opens Settings on `page` ("about"), or where it was last.
+    pub fn open_settings_page(&self, page: Option<&str>) -> Result<(), arcade_link::LinkError> {
         self.send(UiMsg::Hide);
         let exe = std::env::current_exe().unwrap_or_default();
-        arcade_link::process::command(exe)
-            .arg("--settings-window")
+        let mut cmd = arcade_link::process::command(exe);
+        if let Some(page) = page {
+            cmd.env(crate::settings_ui::PAGE_ENV, page);
+        }
+        cmd.arg("--settings-window")
             .stdin(std::process::Stdio::null())
             .spawn()
             .map(|mut c| {
@@ -932,6 +1105,8 @@ impl Service {
             }
             UiMsg::Hide => out.hide = true,
             UiMsg::Results { seq, rows, info } => out.redraw = o.set_results(seq, rows, info),
+            UiMsg::PeerResults { seq, rows } => out.redraw = o.set_peer_results(seq, rows),
+            UiMsg::Preview(p) => out.redraw = o.set_preview(p),
             UiMsg::Status(s) => o.index = s,
             UiMsg::Toast(t, k) => o.toast(t, k),
             UiMsg::Refresh => {
@@ -962,6 +1137,7 @@ impl Service {
                 }
             }
             UiMsg::Settings => {
+                self.reload_root();
                 let s = self.settings();
                 o.rows_cfg = s.rows.clone();
                 o.recent_on_open = s.show_recent_on_open;
@@ -1004,6 +1180,8 @@ impl Service {
                 json!({ "ok": true })
             }
             Command::Toggle => {
+                // `--toggle` is what the desktop or Hyprland binding of Find's shortcut runs.
+                self.shortcut_used();
                 self.send(UiMsg::Toggle);
                 json!({ "ok": true })
             }
@@ -1117,6 +1295,10 @@ impl Context for Service {
     fn can_preview(&self, rows: &[Row]) -> bool {
         Service::can_preview(self, rows)
     }
+
+    fn alias_of(&self, key: &str) -> Option<String> {
+        self.alias_for(key)
+    }
 }
 
 /// Starts a successor that waits for this instance to exit.
@@ -1136,6 +1318,19 @@ pub fn restart_successor() -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Couldn't restart: {e}"))
+}
+
+/// A DuckDuckGo search for `text` (percent-encoded; spaces as `+`).
+pub fn web_search_url(text: &str) -> String {
+    let mut q = String::with_capacity(text.len() * 3);
+    for b in text.trim().bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => q.push(b as char),
+            b' ' => q.push('+'),
+            _ => q.push_str(&format!("%{b:02X}")),
+        }
+    }
+    format!("https://duckduckgo.com/?q={q}")
 }
 
 fn ms(t: Instant) -> f32 {
@@ -1162,6 +1357,43 @@ fn search_loop(svc: Weak<Service>, search: Arc<SearchSlot>) {
             s.run_search(req);
         }
     }
+}
+
+/// Ctrl+K on another app's row: the owner's actions (the default first gets
+/// Enter), then merged copies' actions in their apps, then an alias.
+fn peer_actions(peer: &crate::ui::model::PeerRow) -> Vec<ActionItem> {
+    let mut items = Vec::new();
+    let default = peer.item.default_action().map(|a| a.id.clone());
+    let mut add = |app: &str, app_name: Option<&str>, a: &crate::root::ItemAction| {
+        let title = match app_name {
+            Some(name) => format!("{} in {name}", a.title),
+            None => a.title.clone(),
+        };
+        let mut item = ActionItem {
+            outbound: a.effects.iter().any(|e| matches!(e.as_str(), "network" | "uploads-content" | "sends-to-device")),
+            danger: a.effects.iter().any(|e| matches!(e.as_str(), "deletes-files" | "overwrites-files")),
+            keywords: peer.app_name.clone(),
+            ..ActionItem::new(
+                ActionId::Item { app: app.to_string(), action: a.id.clone() },
+                title,
+                Glyph::App(AppGlyph::for_id(app).unwrap_or(AppGlyph::Other)),
+            )
+        };
+        if app_name.is_none() && default.as_deref() == Some(a.id.as_str()) {
+            item = item.hint("Enter");
+        }
+        items.push(item);
+    };
+    for a in &peer.item.actions {
+        add(&peer.app, None, a);
+    }
+    for (app, name, item) in &peer.others {
+        for a in &item.actions {
+            add(app, Some(name), a);
+        }
+    }
+    items.push(ActionItem { keywords: "alias shortcut word".into(), ..ActionItem::new(ActionId::Alias, "Assign alias", Glyph::Rename) });
+    items
 }
 
 /// Encodes overlay rows for Link.
@@ -1204,6 +1436,7 @@ pub fn row_from_hit(h: &Hit, q: &Query, pins: &Pins) -> Row {
         pinned: pins.contains(&h.path),
         section: None,
         missing: false,
+        peer: None,
     }
 }
 
@@ -1228,6 +1461,7 @@ pub fn row_from_path(p: &Path, section: Option<&'static str>, pinned: bool) -> R
         pinned,
         section,
         missing: meta.is_none(),
+        peer: None,
     }
 }
 
@@ -1303,7 +1537,8 @@ impl link::Host for LinkHost {
         match self.0.upgrade() {
             Some(s) => {
                 let st = s.engine.status();
-                json!({ "phase": st.phase, "entries": st.entries, "tray": s.tray_state().as_str(), "busy": s.busy() })
+                json!({ "phase": st.phase, "entries": st.entries, "tray": s.tray_state().as_str(), "busy": s.busy(),
+                        "firstFrameMs": s.first_frame_ms() })
             }
             None => Value::Null,
         }
@@ -1326,6 +1561,19 @@ impl LinkHost {
 #[cfg(test)]
 mod hub_tests {
     use super::*;
+
+    #[test]
+    fn first_frame_stats_follow_the_link_vectors() {
+        let v: Value = serde_json::from_str(include_str!("../tests/vectors/first-frame.json")).unwrap();
+        assert_eq!(v["window"].as_u64(), Some(arcade_link::perf::FIRST_FRAME_WINDOW as u64));
+        for case in v["cases"].as_array().unwrap() {
+            let mut f = FirstFrameStats::new();
+            for s in case["samples"].as_array().unwrap() {
+                f.record(s.as_u64().unwrap() as u32);
+            }
+            assert_eq!(f.to_json(), case["expect"], "{case}");
+        }
+    }
 
     #[test]
     fn messages_before_the_ui_attaches_are_replayed_in_order() {

@@ -33,14 +33,15 @@ fe152028ff674fdacdef4aed8970bb0a7afeb2dd67d2a3af075d7d95683bf96b  packaging/wind
 
 ## Arcade design kit
 
-Copied unchanged from [Arcade Link](https://github.com/qa-p1/Arcade-Link/tree/v1.1.4) tag `v1.1.4` (commit
-`e60ac395a905da311ac59a091add2602f2f61067`) by `scripts/sync-design`; never edit these files here.
+Copied unchanged from [Arcade Link](https://github.com/qa-p1/Arcade-Link/tree/v1.4.0) tag `v1.4.0` (commit
+`365e60f4f9e4fb6a046da6a5ae6cb6cf3349a204`) by `scripts/sync-design`; never edit these files here.
 License: MIT OR Apache-2.0.
 
 ```text
 262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a  assets/design-licenses/Inter-OFL.txt
 11405845a97dcec4150fb3943d03dbd11eeb086ded31a5cab27aa92b620838c1  assets/glyphs/arcade.box.svg
 bbf1518dc224aa8f8df59f432cf5eb8b6e25b1f4a4e4676fe231d84770dac156  assets/glyphs/arcade.clipboard.svg
+de7059af1de6c2866b99ec91127eaa36b4c51405eb6efcbbbddc03566253256a  assets/glyphs/arcade.control.svg
 54c0b3e869912313a7b543175ad6bda5853b0bc8118d753e2c67de6dfdd07df9  assets/glyphs/arcade.find.svg
 ba869f44636f28ea28ebd71c8e00b8206fd1eaa28ce23cfc628b8feac1bb556b  assets/glyphs/arcade.lens.svg
 ce15684dfd003b0beb7e21a6e8c5a080433a0e25b804e48f024f3ba17794279b  assets/glyphs/arcade.look.svg

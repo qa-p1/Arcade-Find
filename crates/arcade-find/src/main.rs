@@ -469,6 +469,8 @@ fn run_resident(paths: AppPaths, background: bool, initial: Option<UiMsg>, open_
             if let Some(s) = weak.upgrade() {
                 s.send(UiMsg::Theme);
             }
+            // Reduced motion, and whether the compositor animates the overlay itself.
+            arcade_find::ui::motion::refresh();
             theme::watch_system_theme(move || {
                 theme::refresh_system_theme();
                 if let Some(s) = weak.upgrade() {

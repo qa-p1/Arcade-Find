@@ -143,7 +143,8 @@ def vendored(meta):
     """Arcade Link and Arcade Lens files copied into this repository, as VENDORED.md records them."""
     version, source, link_root = link_checkout(meta)
     text = (ROOT / "VENDORED.md").read_text(encoding="utf-8")
-    kit = re.search(r"Copied unchanged from \[Arcade Link\]\([^)]*\) tag `v([0-9.]+)` \(commit\s+`([0-9a-f]{40})`\)", text)
+    # A tag, or a version's commit before the tag exists (`rev` pin).
+    kit = re.search(r"Copied unchanged from \[Arcade Link\]\([^)]*\) (?:tag `v|version `)([0-9.]+)` \(commit\s+`([0-9a-f]{40})`(, before its tag)?\)", text)
     if not kit:
         sys.exit("notices: VENDORED.md has no 'Arcade design kit' section naming a Link tag and commit")
     if kit.group(1) != version or not (source or "").endswith("#" + kit.group(2)):
@@ -164,7 +165,8 @@ def vendored(meta):
         if not link and "Arcade Lens" not in source_cell:
             sys.exit(f"notices: VENDORED.md row for {files} names neither Arcade Link nor Arcade Lens")
         if "the tag" in pin:
-            pin = f"tag `v{kit.group(1)}` (commit `{kit.group(2)[:7]}`)"
+            pin = (f"version `{kit.group(1)}` (commit `{kit.group(2)[:7]}`, before its tag)" if kit.group(3)
+                   else f"tag `v{kit.group(1)}` (commit `{kit.group(2)[:7]}`)")
         origin = re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", source_cell)
         items.append({
             "label": f"{files} (from {origin}, {pin})",

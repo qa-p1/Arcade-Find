@@ -132,8 +132,13 @@ def main():
         (output / 'settings-after.json').write_text(json.dumps(after_settings, indent=2) + '\n')
         # Installation records Start at login and serializes newly added
         # defaults. Every existing preference must survive that serialization.
+        def preserved(before, after):
+            if isinstance(before, dict):
+                return isinstance(after, dict) and all(k in after and preserved(v, after[k]) for k, v in before.items())
+            return after == before
+
         for key, value in before_settings.items():
-            assert key in after_settings and after_settings[key] == value, (key, value, after_settings.get(key))
+            assert key in after_settings and preserved(value, after_settings[key]), (key, value, after_settings.get(key))
         for name in ('pins.json', 'frecency.json'):
             assert (new_data / name).read_bytes() == kept[name], name + ' was not preserved'
         if legacy:

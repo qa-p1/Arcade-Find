@@ -30,6 +30,7 @@ pub mod link;
 mod notifications;
 pub mod os;
 pub mod portable_settings;
+pub mod root;
 pub mod service;
 pub mod session;
 pub mod settings_ui;

@@ -80,16 +80,19 @@ pub fn manifest(settings: &Settings) -> Manifest {
     m.name = crate::identity::NAME.into();
     m.launch.background = vec!["--background".into()];
     m.launch.invoke = Some(vec![arcade_link::oneshot::FLAG.into()]);
-    if !settings.shortcut.trim().is_empty() {
-        m.shortcuts.push(Shortcut {
-            id: "show".into(),
-            accelerator: arcade_link::accelerator::normalize(&settings.shortcut).unwrap_or_else(|_| settings.shortcut.trim().into()),
-        });
-    }
+    // A cleared shortcut is published empty (Link 1.4), so other apps' recorders stop reporting it.
+    let accelerator = match settings.shortcut.trim() {
+        "" => String::new(),
+        s => arcade_link::accelerator::normalize(s).unwrap_or_else(|_| s.into()),
+    };
+    m.shortcuts.push(Shortcut { id: SHORTCUT_ID.into(), accelerator });
     m.settings.link_enabled = settings.link.enabled;
     m.actions = actions();
     m
 }
+
+/// The id of Find's one global shortcut in the manifest's `shortcuts`.
+pub const SHORTCUT_ID: &str = "show";
 
 /// The schema-1 extension wrapper is the common shape Rust apps should use
 /// with Presence::start_document/update_document and --arcade-manifest.
@@ -99,12 +102,19 @@ pub fn document(settings: &Settings, paths: &find_core::paths::AppPaths) -> arca
         manifest: manifest(settings),
         additions: ManifestAdditions {
             menu: menu_items(),
+            events: events(),
             logs: Some(paths.log_dir().to_string_lossy().into()),
             docs: Some(Docs { version: crate::VERSION.into() }),
             install: Some(crate::installer::method()),
             ..Default::default()
         },
     }
+}
+
+/// What Find announces with `app.event`: Link 1.4's `shortcut.used` when its own shortcut fires (Tools' tour waits
+/// for it).
+pub fn events() -> Vec<arcade_link::manifest::EventInfo> {
+    vec![arcade_link::manifest::EventInfo::shortcut_used(crate::identity::NAME)]
 }
 
 pub const RESCAN_MENU_ID: &str = "rescan";
@@ -210,6 +220,11 @@ impl Selection {
     pub fn count(&self) -> usize {
         self.names.len()
     }
+}
+
+/// Text (a query that matched nothing) as one `text/plain` value.
+pub fn text_content(text: &str) -> Content {
+    Content { kind: "text/plain".into(), text: Some(text.to_string()), ..Default::default() }
 }
 
 /// Encodes selected results. Paths travel by reference; nothing is read.
@@ -845,6 +860,21 @@ mod tests {
         let two =
             offers::offers(&[offers::Item::new("file/pdf"), offers::Item::new("file/png")], surface::FILE_MENU, &[m], &Rules::default(), &Prefs::default());
         assert!(!two[0].enabled && two[0].reason.as_deref() == Some("Takes at most 1 item"));
+    }
+
+    #[test]
+    fn manifest_lists_shortcut_used_for_the_show_shortcut() {
+        let paths = find_core::paths::AppPaths::under(&std::env::temp_dir().join("find-events-test"), "");
+        let doc = document(&Settings::default(), &paths);
+        assert_eq!(doc.additions.events, vec![arcade_link::manifest::EventInfo::shortcut_used("Arcade Find")]);
+        assert_eq!(doc.additions.events[0].id, "shortcut.used");
+        assert!(doc.manifest.shortcuts.iter().any(|s| s.id == SHORTCUT_ID));
+        // A cleared shortcut keeps the event: it is about the shortcut id, not the key.
+        let cleared = document(&Settings { shortcut: String::new(), ..Settings::default() }, &paths);
+        assert_eq!(cleared.manifest.shortcuts.iter().find(|s| s.id == SHORTCUT_ID).map(|s| s.accelerator.as_str()), Some(""));
+        assert_eq!(cleared.additions.events.len(), 1);
+        let json = serde_json::to_value(&doc).unwrap();
+        assert_eq!(json["events"], serde_json::json!([{"id": "shortcut.used", "title": "Arcade Find shortcut pressed"}]));
     }
 
     #[test]
