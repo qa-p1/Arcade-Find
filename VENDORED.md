@@ -33,8 +33,8 @@ fe152028ff674fdacdef4aed8970bb0a7afeb2dd67d2a3af075d7d95683bf96b  packaging/wind
 
 ## Arcade design kit
 
-Copied unchanged from [Arcade Link](https://github.com/qa-p1/Arcade-Link/tree/6e845987d10c0d62e0ba1d54b65fa3f5b902476f) version `1.5.0` (commit
-`6e845987d10c0d62e0ba1d54b65fa3f5b902476f`, before its tag) by `scripts/sync-design`; never edit these files here.
+Copied unchanged from [Arcade Link](https://github.com/qa-p1/Arcade-Link/tree/v1.5.0) tag `v1.5.0` (commit
+`865d0e41f299f79e57a991c4efd858f8caf895cf`) by `scripts/sync-design`; never edit these files here.
 License: MIT OR Apache-2.0.
 
 ```text

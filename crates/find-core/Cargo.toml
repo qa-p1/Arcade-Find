@@ -9,7 +9,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-arcade-link = { git = "https://github.com/qa-p1/Arcade-Link", rev = "6e845987d10c0d62e0ba1d54b65fa3f5b902476f" }
+arcade-link = { git = "https://github.com/qa-p1/Arcade-Link", tag = "v1.5.0" }
 serde.workspace = true
 serde_json.workspace = true
 memchr.workspace = true

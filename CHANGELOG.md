@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
 ### Added
 
 - **Sounds (Arcade Link 1.5).** Find plays short sounds when its window opens, as you move through the results, when
