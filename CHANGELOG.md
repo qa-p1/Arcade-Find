@@ -5,7 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
 ### Added
+
 - **Other Arcade apps in your results.** When Arcade Link is on, apps that offer search rows (Control's apps, Box's
   tools, Clipboard's clips, Shelf's items) show under your files in their own sections, and an exact match of an
   app's row comes first. Apps that keep a list are matched at once; running apps that answer live get 120 ms and are
@@ -24,27 +27,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **Find says when its shortcut is used (Link 1.4).** Pressing Find's shortcut, or a desktop or Hyprland binding that
   runs `arcade-find --toggle`, sends `shortcut.used` to apps that listen (Tools' first-run tour confirms the key with
   it). The manifest lists the event.
-
-### Changed
-- The overlay's open motion and its first-frame timing use Arcade Link's motion tokens, easing and PERF-3 statistics
-  instead of Find's own copies (same values).
-- **Picking a shortcut works like the other Arcade apps (Link 1.4).** The recorder hears any chord, including one
-  another program holds, and says who has it: another Arcade app (**Take it from <App>**), Windows or macOS
-  (**Use anyway** where the system still hands it out) or a program holding it right now (**Choose another**).
-  Another app's "Take it from Find" clears Find's shortcut, and it stays cleared after a restart instead of coming
-  back as Ctrl+Alt+F.
-- Result rows are 56 px with 15 px names and 14 px folders, dates and sizes; action rows and the details pane use the
-  same sizes, so overlay text is never under 14 px.
-- New installs on macOS open Find with Option+Command+F (the Arcade macOS shortcut family). Existing settings keep
-  their shortcut.
-
-### Fixed
-- Settings › Shortcuts updates the line under Open Arcade Find right after you record a key; it used to keep
-  saying "No shortcut" next to the new key until you changed page.
-
-## [1.2.0] - 2026-12-12
-
-### Added
 - **No dead ends.** When nothing matches, the list offers the next moves instead of "No matches": **Search inside
   files for “…”** (selected first, so Enter works as before), **Run a Box tool on “…”** when Arcade Box is installed
   (it opens Box with your text, through Arcade Link), and **Search the web for “…”**, which opens DuckDuckGo in your
@@ -61,7 +43,24 @@ and versions follow [Semantic Versioning](https://semver.org/).
   fallback rows on show.
 
 ### Changed
+
+- The overlay's open motion and its first-frame timing use Arcade Link's motion tokens, easing and PERF-3 statistics
+  instead of Find's own copies (same values).
+- **Picking a shortcut works like the other Arcade apps (Link 1.4).** The recorder hears any chord, including one
+  another program holds, and says who has it: another Arcade app (**Take it from <App>**), Windows or macOS
+  (**Use anyway** where the system still hands it out) or a program holding it right now (**Choose another**).
+  Another app's "Take it from Find" clears Find's shortcut, and it stays cleared after a restart instead of coming
+  back as Ctrl+Alt+F.
+- Result rows are 56 px with 15 px names and 14 px folders, dates and sizes; action rows and the details pane use the
+  same sizes, so overlay text is never under 14 px.
+- New installs on macOS open Find with Option+Command+F (the Arcade macOS shortcut family). Existing settings keep
+  their shortcut.
 - Result rows show their folder at body size (13 px, was 12 px) so the second line reads at arm's length.
+
+### Fixed
+
+- Settings › Shortcuts updates the line under Open Arcade Find right after you record a key; it used to keep
+  saying "No shortcut" next to the new key until you changed page.
 
 ## [1.1.2] - 2026-12-11
 
