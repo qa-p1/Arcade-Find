@@ -463,7 +463,7 @@ impl ApplicationHandler<UiMsg> for App {
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed && self.overlay.visible => {
                 let ev = super::keys::from_winit(&event.logical_key, event.text.as_deref(), self.mods);
                 let svc = self.svc.clone();
-                let effects = self.overlay.key(&ev, &*svc);
+                let effects = svc.key(&mut self.overlay, &ev);
                 self.effects(effects);
             }
             WindowEvent::Ime(ime) if self.overlay.visible => {

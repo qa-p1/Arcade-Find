@@ -964,6 +964,23 @@ impl SettingsApp {
             changed |= kit.switch_row(ui, &mut self.settings.show_hidden, "Show hidden files", "Ctrl+H switches this in the search too.").changed();
         });
 
+        kit.section_head(ui, "Sounds");
+        kit.list(ui, |ui| {
+            // Each choice follows "Sounds for all Arcade apps" in Arcade Tools until it is set here.
+            const SAME: &str = "Same as all Arcade apps";
+            let switch = [(None, SAME), (Some(true), "On"), (Some(false), "Off")];
+            kit.row(ui, "Sounds", "Your system's sound settings still apply.", |ui| {
+                changed |= kit.select(ui, "sound-enabled", &mut self.settings.sound.enabled, &switch).changed();
+            });
+            kit.row(ui, "Volume", "", |ui| {
+                let options = [(None, SAME), (Some(25), "25%"), (Some(50), "50%"), (Some(75), "75%"), (Some(100), "100%")];
+                changed |= kit.select(ui, "sound-volume", &mut self.settings.sound.volume, &options).changed();
+            });
+            kit.row(ui, "Frequent sounds", "The tick as you move through results.", |ui| {
+                changed |= kit.select(ui, "sound-frequent", &mut self.settings.sound.frequent, &switch).changed();
+            });
+        });
+
         kit.section_head(ui, "Results");
         kit.list(ui, |ui| {
             let visible: Vec<(u32, String)> = (3..=12).map(|n| (n, format!("{n} rows"))).collect();
