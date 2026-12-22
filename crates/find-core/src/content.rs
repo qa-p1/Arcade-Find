@@ -152,13 +152,19 @@ pub fn args(req: &ContentRequest) -> Vec<String> {
     if req.hidden {
         a.push("--hidden".into());
     }
-    for n in &req.exclude_names {
-        a.push("--glob".into());
-        a.push(format!("!{n}"));
-    }
+    // The last matching glob wins, so the exclusions come after the kinds of file.
     for e in &req.exts {
         a.push("--glob".into());
         a.push(format!("*.{e}"));
+    }
+    // A file a glob asks for is searched even when it's hidden, unless a later glob says otherwise.
+    if !req.exts.is_empty() && !req.hidden {
+        a.push("--glob".into());
+        a.push("!.*".into());
+    }
+    for n in &req.exclude_names {
+        a.push("--glob".into());
+        a.push(format!("!{n}"));
     }
     a.push("--".into());
     a.push(req.pattern.clone());
@@ -309,10 +315,11 @@ mod tests {
         std::fs::create_dir_all(dir.join("skip")).unwrap();
         std::fs::write(dir.join(".secret.txt"), "needle").unwrap();
         std::fs::write(dir.join("shown.txt"), "needle").unwrap();
+        std::fs::write(dir.join("never.txt"), "needle").unwrap();
         std::fs::write(dir.join("skip/inside.txt"), "needle").unwrap();
         let settings = crate::Settings {
             roots: vec![dir.display().to_string()],
-            exclude_names: vec![],
+            exclude_names: vec!["never.txt".into()],
             exclude_paths: vec![dir.join("skip").display().to_string()],
             ..Default::default()
         };
@@ -327,6 +334,12 @@ mod tests {
         assert_eq!(found("/needle hidden:yes", false), [".secret.txt", "shown.txt"]);
         assert_eq!(found("/needle hidden:no", true), ["shown.txt"]);
         assert_eq!(found("/needle", false), ["shown.txt"]);
+        assert_eq!(found("/needle ext:txt", false), ["shown.txt"], "asking for a kind of file doesn't bring an excluded name back");
+        assert_eq!(found("/needle ext:txt hidden:yes", false), [".secret.txt", "shown.txt"]);
+        // A folder that is itself hidden is searched when it's named.
+        std::fs::create_dir_all(dir.join(".config")).unwrap();
+        std::fs::write(dir.join(".config/app.txt"), "needle").unwrap();
+        assert_eq!(found(&format!("/needle ext:txt in:{}", dir.join(".config").display()), false), ["app.txt"]);
         // Naming the excluded folder searches it.
         assert_eq!(found(&format!("/needle in:{}", dir.join("skip").display()), false), ["inside.txt"]);
         std::fs::remove_dir_all(dir).ok();

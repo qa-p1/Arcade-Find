@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Arcade Control's results and actions show its own icon.
+
+### Fixed
+
+- **Searching inside one kind of file** (`/words ext:txt`) respects the rest of your settings: names you excluded and
+  hidden files no longer appear because of the `ext:` filter.
+- Settings › General has a line above Start at login, as between its other rows, when Find isn't installed.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added
