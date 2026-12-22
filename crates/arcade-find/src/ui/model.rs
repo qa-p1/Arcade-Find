@@ -356,6 +356,7 @@ pub enum AppGlyph {
     Lens,
     Tools,
     Shelf,
+    Control,
     /// An app without a glyph in the vendored Link assets.
     Other,
 }
@@ -370,6 +371,7 @@ impl AppGlyph {
             "arcade.lens" => AppGlyph::Lens,
             "arcade.tools" => AppGlyph::Tools,
             "arcade.shelf" => AppGlyph::Shelf,
+            "arcade.control" => AppGlyph::Control,
             _ => return None,
         })
     }

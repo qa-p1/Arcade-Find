@@ -945,7 +945,12 @@ impl SettingsApp {
             } else {
                 "Starts in the background, with the tray icon only."
             };
-            let r = ui.add_enabled_ui(allowed, |ui| kit.switch_row(ui, &mut login, "Start at login", description)).inner;
+            // Only the switch is wrapped when it can't be used: a row in a scope of its own loses the line above it.
+            let r = if allowed {
+                kit.switch_row(ui, &mut login, "Start at login", description)
+            } else {
+                kit.row(ui, "Start at login", description, |ui| ui.add_enabled_ui(false, |ui| kit.switch(ui, &mut login, "Start at login")).inner).inner
+            };
             if r.changed() {
                 self.login_pending = true;
                 let (tx, ctx) = (self.tx.clone(), ctx.clone());
